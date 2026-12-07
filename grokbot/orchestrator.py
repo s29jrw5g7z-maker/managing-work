@@ -70,6 +70,10 @@ async def maybe_buy(candidate) -> None:
     if _daily_loss_limit_hit():
         db.log_decision(candidate.mint, "executor", "reject", reason="daily_loss_limit_hit")
         return
+    size_sol = CONFIG.stack_size_sol * CONFIG.position_size_pct / 100.0
+    if db.drawdown_from_peak_pct(CONFIG.stack_size_sol, size_sol) >= CONFIG.max_drawdown_from_peak_pct:
+        db.log_decision(candidate.mint, "executor", "reject", reason="max_drawdown_from_peak")
+        return
 
     try:
         result = await executor.buy(candidate)

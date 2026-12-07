@@ -80,7 +80,8 @@ class Config:
     slippage_bps: int = field(default_factory=lambda: _int("SLIPPAGE_BPS", 300))
 
     # --- Kill switches ---
-    max_open_positions: int = field(default_factory=lambda: _int("MAX_OPEN_POSITIONS", 5))
+    max_open_positions: int = field(default_factory=lambda: _int("MAX_OPEN_POSITIONS", 2))
+    max_drawdown_from_peak_pct: float = field(default_factory=lambda: _float("MAX_DRAWDOWN_FROM_PEAK_PCT", 30.0))
     max_trades_per_hour: int = field(default_factory=lambda: _int("MAX_TRADES_PER_HOUR", 6))
     daily_loss_limit_pct: float = field(default_factory=lambda: _float("DAILY_LOSS_LIMIT_PCT", 20.0))
 
