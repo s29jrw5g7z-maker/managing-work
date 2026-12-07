@@ -7,7 +7,8 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - Discovery only, no orders: `python main.py scan-once`
 - Bot plus dashboard (http://127.0.0.1:8787): `python main.py run --dashboard`
 - Close every position: `python main.py flatten`
-- Before committing: `python -m py_compile main.py grokbot/*.py grokbot/agents/*.py grokbot/sources/*.py`
+- Tests (no network, no keys): `pip install -r requirements-dev.txt && python -m pytest -q tests`
+- Before committing: run the tests and `python -m py_compile main.py grokbot/*.py grokbot/agents/*.py grokbot/sources/*.py`
 
 ## Fixed rules (agreed with the user; do not change unless the user asks in their own words)
 - Paper mode is the default. Never set `LIVE_TRADING=true` until the user explicitly says "go live", and only after 50-100 paper trades that are positive after fees.
