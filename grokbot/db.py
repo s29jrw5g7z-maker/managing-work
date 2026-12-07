@@ -185,19 +185,6 @@ def trades_in_last_hour() -> int:
         return row[0] if row else 0
 
 
-def drawdown_from_peak_pct(stack_sol: float, position_size_sol: float) -> float:
-    """Current realized equity's drop from its all-time peak, in percent (0 at
-    or above the peak). Equity starts at stack_sol; each exit moves it by
-    position_size_sol * pnl_pct."""
-    with connect() as conn:
-        rows = conn.execute("SELECT pnl_pct FROM exits ORDER BY ts ASC").fetchall()
-    equity = peak = stack_sol
-    for (pnl_pct,) in rows:
-        equity += position_size_sol * (pnl_pct or 0.0) / 100.0
-        peak = max(peak, equity)
-    return ((peak - equity) / peak) * 100 if peak > 0 else 0.0
-
-
 def realized_pnl_today_pct() -> float:
     """Sum of pnl_pct for exits since local midnight, weighted equally (simple sum
     of per-trade pct is a conservative proxy; good enough for a kill switch)."""
