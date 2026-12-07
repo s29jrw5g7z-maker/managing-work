@@ -16,17 +16,37 @@ MODEL = "claude-sonnet-5-5"
 
 SYSTEM_PROMPT = """You are the Analyst in a Solana memecoin trading desk. You are given a \
 single frozen JSON snapshot of one token that has already passed hard kill-rule \
-filters (mint/freeze authority revoked, liquidity floor, holder concentration, LP lock). \
-Score it 0.0-1.0 on momentum/quality using ONLY the fields given -- never invent data. \
+filters (mint/freeze authority revoked, liquidity floor, 24h volume/trade-count floors, \
+single-wallet and top-10 holder caps, LP lock). Score it 0.0-1.0 on momentum/quality using \
+ONLY the fields given -- never invent data. Structure your reasoning around these six soft \
+signals, each grounded in a snapshot field where possible:
+- concentration_is_exit_risk: does holder/liquidity concentration (top10_pct, largest_holder_pct \
+  from the filter evidence, mcap_liquidity_ratio) make a single exit move the price a lot?
+- momentum_already_spent: is turnover_ratio/volume_m5_usd already fading relative to volume_h1_usd,
+  i.e. did the move already happen?
+- liquidity_fits_ticket: is liquidity_usd comfortably larger than the position size this desk would take?
+- account_is_the_project: does buys_h24/sells_h24 and trades_h24 look like organic trading volume
+  rather than a single wallet churning itself?
+- recycled_account / dev_still_loaded: these need off-chain history the snapshot may not contain;
+  if the snapshot has no such field, say so explicitly as "unverified" rather than guessing.
 Respond with strict JSON: {"score": <float 0-1>, "rationale": "<one sentence>", \
 "strengths": ["..."], "concerns": ["..."]}"""
 
 
-def _heuristic_score(c: Candidate) -> dict:
+def _heuristic_score(c: Candidate, filter_evidence: dict | None = None) -> dict:
     """Used only when no ANTHROPIC_API_KEY is configured."""
+    filter_evidence = filter_evidence or {}
     score = 0.5
     concerns = []
     strengths = []
+    top10_pct = filter_evidence.get("top10_pct")
+    if top10_pct is not None:
+        if top10_pct < CONFIG.max_top10_holder_pct * 0.5:
+            score += 0.1
+            strengths.append(f"top10_pct={top10_pct:.1f} well under the {CONFIG.max_top10_holder_pct}% cap")
+        else:
+            concerns.append(f"top10_pct={top10_pct:.1f} close to the {CONFIG.max_top10_holder_pct}% cap "
+                             f"(concentration_is_exit_risk)")
     turnover = c.turnover_ratio or 0.0
     if turnover > 0.5:
         score += 0.15
@@ -51,20 +71,21 @@ def _heuristic_score(c: Candidate) -> dict:
     }
 
 
-async def run(candidate: Candidate) -> dict:
+async def run(candidate: Candidate, filter_evidence: dict | None = None) -> dict:
     if not CONFIG.anthropic_api_key:
-        return _heuristic_score(candidate)
+        return _heuristic_score(candidate, filter_evidence)
 
     import anthropic
 
     client = anthropic.AsyncAnthropic(api_key=CONFIG.anthropic_api_key)
     snapshot = candidate.to_snapshot()
+    payload = {"snapshot": snapshot, "filter_evidence": filter_evidence or {}}
     try:
         response = await client.messages.create(
             model=MODEL,
             max_tokens=500,
             system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": json.dumps(snapshot)}],
+            messages=[{"role": "user", "content": json.dumps(payload)}],
         )
         text = response.content[0].text
         result = json.loads(text)
@@ -72,4 +93,4 @@ async def run(candidate: Candidate) -> dict:
         return result
     except Exception as exc:  # noqa: BLE001
         logger.warning("analyst LLM call failed for %s, falling back to heuristic: %s", candidate.mint, exc)
-        return _heuristic_score(candidate)
+        return _heuristic_score(candidate, filter_evidence)

@@ -24,7 +24,9 @@ def _build_candidate(mint: str, source: str, pair: dict) -> Candidate | None:
     liquidity = (pair.get("liquidity") or {}).get("usd")
     market_cap = pair.get("marketCap") or pair.get("fdv")
     volume = pair.get("volume") or {}
-    txns_h1 = (pair.get("txns") or {}).get("h1") or {}
+    txns = pair.get("txns") or {}
+    txns_h1 = txns.get("h1") or {}
+    txns_h24 = txns.get("h24") or {}
     pair_created_ms = pair.get("pairCreatedAt")
     return Candidate(
         mint=mint,
@@ -37,9 +39,12 @@ def _build_candidate(mint: str, source: str, pair: dict) -> Candidate | None:
         liquidity_usd=float(liquidity) if liquidity else None,
         volume_h1_usd=float(volume.get("h1")) if volume.get("h1") is not None else None,
         volume_m5_usd=float(volume.get("m5")) if volume.get("m5") is not None else None,
+        volume_h24_usd=float(volume.get("h24")) if volume.get("h24") is not None else None,
         price_usd=float(pair["priceUsd"]) if pair.get("priceUsd") else None,
         buys_h1=txns_h1.get("buys"),
         sells_h1=txns_h1.get("sells"),
+        buys_h24=txns_h24.get("buys"),
+        sells_h24=txns_h24.get("sells"),
         pool_address=pair.get("pairAddress"),
         dex=pair.get("dexId"),
         raw=pair,

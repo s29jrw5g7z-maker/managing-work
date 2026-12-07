@@ -41,6 +41,17 @@ async def run(candidate: Candidate) -> dict:
         raise KillRuleViolation("min_liquidity", f"liquidity_usd={candidate.liquidity_usd}")
     evidence["liquidity_usd"] = candidate.liquidity_usd
 
+    # 1b. 24h volume and trade-count floors: cheap, arithmetic-only checks
+    # (no RPC/HTTP needed beyond what Scout already fetched) that catch
+    # tokens whose liquidity looks fine but that nobody is actually trading.
+    if candidate.volume_h24_usd is None or candidate.volume_h24_usd < CONFIG.min_volume_h24_usd:
+        raise KillRuleViolation("min_volume_h24", f"volume_h24_usd={candidate.volume_h24_usd}")
+    evidence["volume_h24_usd"] = candidate.volume_h24_usd
+
+    if candidate.trades_h24 is None or candidate.trades_h24 < CONFIG.min_trades_h24:
+        raise KillRuleViolation("min_trades_h24", f"trades_h24={candidate.trades_h24}")
+    evidence["trades_h24"] = candidate.trades_h24
+
     # 2. Market-cap / liquidity ratio sanity (catches the 487x case from the
     # public rebuild that rugged shortly after).
     if candidate.market_cap_usd and candidate.liquidity_usd:
@@ -77,6 +88,12 @@ async def run(candidate: Candidate) -> dict:
     holders = await rpc.get_largest_holders(mint, exclude_owners=exclude)
     if authorities.get("supply") and holders:
         supply = float(authorities["supply"])
+
+        largest_pct = (float(holders[0]["amount"]) / supply) * 100 if supply else 100.0
+        if largest_pct > CONFIG.max_single_holder_pct:
+            raise KillRuleViolation("single_holder_concentration", f"largest_pct={largest_pct:.1f}")
+        evidence["largest_holder_pct"] = largest_pct
+
         top10_amount = sum(float(h["amount"]) for h in holders[:10])
         top10_pct = (top10_amount / supply) * 100 if supply else 100.0
         if top10_pct > CONFIG.max_top10_holder_pct:

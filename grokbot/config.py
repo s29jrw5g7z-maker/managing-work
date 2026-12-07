@@ -56,6 +56,12 @@ class Config:
     max_top10_holder_pct: float = field(default_factory=lambda: _float("MAX_TOP10_HOLDER_PCT", 25.0))
     max_dev_holder_pct: float = field(default_factory=lambda: _float("MAX_DEV_HOLDER_PCT", 3.0))
     max_price_impact_pct: float = field(default_factory=lambda: _float("MAX_PRICE_IMPACT_PCT", 3.0))
+    # Added from the "GROKBOT+JEV"-style thresholds.py the user shared: these three are
+    # strictly additive safety nets (a floor on real activity, a cap on any single
+    # wallet) regardless of how the overlapping liquidity/mcap/age/top10 knobs are set.
+    min_volume_h24_usd: float = field(default_factory=lambda: _float("MIN_VOLUME_H24_USD", 40_000))
+    min_trades_h24: int = field(default_factory=lambda: _int("MIN_TRADES_H24", 150))
+    max_single_holder_pct: float = field(default_factory=lambda: _float("MAX_SINGLE_HOLDER_PCT", 10.0))
 
     # --- Analyst ---
     analyst_pass_score: float = field(default_factory=lambda: _float("ANALYST_PASS_SCORE", 0.6))
@@ -83,7 +89,7 @@ class Config:
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", "data/grokbot.db"))
     flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", "data/FLATTEN"))
 
-    denylist_path: str = field(default_factory=lambda: os.getenv("DENYLIST_PATH", "data/deployer_denylist.txt"))
+    denylist_path: str = field(default_factory=lambda: os.getenv("DENYLIST_PATH", "config/deployer_denylist.txt"))
 
     def require_live_prerequisites(self) -> list[str]:
         """Returns a list of missing prerequisites for live trading. Empty = ok to go live."""
