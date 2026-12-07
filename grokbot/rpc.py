@@ -59,6 +59,18 @@ async def get_largest_holders(mint: str, exclude_owners: set[str] | None = None)
     return [a for a in accounts if a["address"] not in exclude_owners]
 
 
+async def get_token_balance_raw(owner: str, mint: str) -> int:
+    """Total raw (base-unit) balance of `mint` held by `owner` across all of
+    its token accounts. Raises on RPC failure."""
+    async with httpx.AsyncClient() as client:
+        result = await _rpc(client, "getTokenAccountsByOwner",
+                            [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
+    total = 0
+    for acc in result.get("value", []):
+        total += int(acc["account"]["data"]["parsed"]["info"]["tokenAmount"]["amount"])
+    return total
+
+
 async def simulate_transaction(signed_tx_b64: str) -> dict:
     """Simulates a (signed or sig-verify-disabled) transaction. Used to
     confirm a token can actually be sold before buying it."""
