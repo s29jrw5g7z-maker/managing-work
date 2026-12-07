@@ -4,6 +4,8 @@ Usage:
     python main.py run              # start the full loop (paper mode unless LIVE_TRADING=true)
     python main.py scan-once        # run one Scout+Filter+Analyst+Bear pass and exit (no orders)
     python main.py flatten          # ask the running bot to close every open position now
+    python main.py dashboard        # web dashboard at http://127.0.0.1:8787
+    python main.py run --dashboard  # bot and dashboard in one process (used on Railway)
 """
 from __future__ import annotations
 
@@ -44,7 +46,10 @@ def flatten() -> None:
 def main() -> None:
     setup_logging()
     parser = argparse.ArgumentParser(description="grokbot: Solana memecoin trading desk")
-    parser.add_argument("command", choices=["run", "scan-once", "flatten"])
+    parser.add_argument("command", choices=["run", "scan-once", "flatten", "dashboard"])
+    parser.add_argument("--dashboard", action="store_true", help="with run: also serve the dashboard")
+    parser.add_argument("--yes", action="store_true",
+                        help="with run: skip the live-trading confirmation prompt (for hosts without a keyboard)")
     args = parser.parse_args()
 
     if args.command == "run":
@@ -54,13 +59,24 @@ def main() -> None:
             missing = CONFIG.require_live_prerequisites()
             if missing:
                 raise SystemExit(f"LIVE_TRADING=true but missing: {missing}")
-            confirm = input(
-                "LIVE_TRADING is enabled -- this will sign and send real transactions with real "
-                "funds. Type 'yes' to continue: "
-            )
-            if confirm.strip().lower() != "yes":
-                raise SystemExit("aborted")
+            if not args.yes:
+                confirm = input(
+                    "LIVE_TRADING is enabled -- this will sign and send real transactions with real "
+                    "funds. Type 'yes' to continue: "
+                )
+                if confirm.strip().lower() != "yes":
+                    raise SystemExit("aborted")
+        if args.dashboard:
+            import threading
+
+            from grokbot import dashboard
+
+            threading.Thread(target=dashboard.serve, daemon=True).start()
         asyncio.run(orchestrator.run_forever())
+    elif args.command == "dashboard":
+        from grokbot import dashboard
+
+        dashboard.serve()
     elif args.command == "scan-once":
         asyncio.run(scan_once())
     elif args.command == "flatten":

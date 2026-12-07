@@ -8,7 +8,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from . import db
+from . import alerts, db
 from .agents import analyst, bear, executor, filter as filter_agent, risk, scout
 from .config import CONFIG
 
@@ -76,6 +76,8 @@ async def maybe_buy(candidate) -> None:
         db.log_decision(candidate.mint, "executor", "pass", detail=result)
         logger.info("BUY %s (%s) size=%.4f SOL status=%s", candidate.symbol, candidate.mint,
                     result.get("size_sol", 0.0), result.get("status"))
+        await alerts.send(f"BUY {candidate.symbol} {candidate.mint} size={result.get('size_sol', 0.0):.4f} SOL "
+                          f"price={result.get('price_usd')} status={result.get('status')}")
     except executor.ExecutionRejected as exc:
         db.log_decision(candidate.mint, "executor", "reject", reason=str(exc))
     except Exception as exc:  # noqa: BLE001
@@ -109,14 +111,17 @@ async def risk_loop() -> None:
     while True:
         if _flatten_requested():
             logger.warning("FLATTEN flag detected -- closing all open positions")
-            await risk.flatten_all()
+            closed = await risk.flatten_all()
             await _clear_flatten_flag()
+            await alerts.send(f"FLATTEN: closed {len(closed)} position(s)")
         else:
             try:
                 actions = await risk.check_all_positions()
                 for action in actions:
                     logger.info("EXIT %s reason=%s pnl_pct=%.2f", action["mint"], action["reason"],
                                 action["pnl_pct"])
+                    await alerts.send(f"EXIT {action['mint']} reason={action['reason']} "
+                                      f"pnl={action['pnl_pct']:.2f}%")
             except Exception as exc:  # noqa: BLE001
                 logger.warning("risk loop error this pass: %s", exc)
         await asyncio.sleep(CONFIG.risk_poll_seconds)
@@ -134,6 +139,7 @@ async def run_forever() -> None:
     logger.info("starting grokbot orchestrator -- live_trading=%s", CONFIG.live_trading)
     if CONFIG.live_trading:
         logger.warning("LIVE TRADING IS ENABLED. Real funds will be used.")
+    await alerts.send("started")
     migration_queue: asyncio.Queue = asyncio.Queue()
     await asyncio.gather(
         scout_loop(migration_queue),

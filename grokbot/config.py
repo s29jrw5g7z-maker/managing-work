@@ -43,6 +43,11 @@ class Config:
     jupiter_api_key: str | None = field(default_factory=lambda: os.getenv("JUPITER_API_KEY"))
     pumpportal_api_key: str | None = field(default_factory=lambda: os.getenv("PUMPPORTAL_API_KEY"))
     rugcheck_api_key: str | None = field(default_factory=lambda: os.getenv("RUGCHECK_API_KEY"))
+    slack_webhook_url: str | None = field(default_factory=lambda: os.getenv("SLACK_WEBHOOK_URL"))
+
+    # --- Dashboard ---
+    dashboard_host: str = field(default_factory=lambda: os.getenv("DASHBOARD_HOST", "127.0.0.1"))
+    dashboard_port: int = field(default_factory=lambda: _int("PORT", _int("DASHBOARD_PORT", 8787)))
 
     # --- Scout window ---
     min_age_seconds: int = field(default_factory=lambda: _int("MIN_AGE_SECONDS", 30 * 60))
