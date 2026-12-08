@@ -1,3 +1,0 @@
-# One deployer/creator wallet address per line. Filter agent rejects any
-# candidate whose RugCheck-reported creator appears here. Add addresses as
-# you discover deployers whose tokens rugged.
