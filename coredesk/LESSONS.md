@@ -19,6 +19,7 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 
 ## Settings changed with the user's go-ahead
 - 2026-12-08: `MIN_LIQUIDITY_USD` 40000 → 25000 on Railway, after the user asked to "fix it as discussed" (more coins pass; small pools crash more often).
+- 2026-12-09: `POSITION_SIZE_PCT` 16 → 20 (0.1 SOL per trade) at the user's request. With 0.509 SOL and 0.02 reserve, four trades fit at once; a fifth buy fails for lack of SOL (fail closed).
 - 2026-12-08: `NTFY_TOPIC` emptied, because the user wants alerts in the Core Desk dashboard, not ntfy. The dashboard shows a large card for every buy or sell, and "Eerste transactie!" for the first.
 
 ## How the bots learn
