@@ -6,7 +6,7 @@ Paper mode is the default. Nothing here is financial advice. The research brief 
 
 1. `python main.py scan-once` (no orders) until discovery and filters look sane.
 2. `python main.py run` in paper mode (`LIVE_TRADING=false`). Collect at least 50-100 simulated trades.
-3. Read `data/grokbot.db` (tables: scans, decisions, debates, orders, exits). Only continue if the result is positive after fees and slippage.
+3. Run `python main.py report`. It shows the paper result after estimated costs (token-account rent, transaction fees, slippage per side; see `PAPER_*` in `.env.example`) and says whether the bar is met: at least 50 closed paper trades, positive after costs. Only continue if it is. The raw data is in `data/grokbot.db` (tables: scans, decisions, debates, orders, positions, exits).
 4. Go live only with a paid RPC, a Jupiter API key and a burner wallet (section 4).
 
 ## 2. Manual anti-rug checklist (do this by hand before trusting any coin)
@@ -31,7 +31,10 @@ Any API error, 429 or missing field means reject.
 - Deployer denylist (`config/deployer_denylist.txt`, add rug deployers yourself)
 - Bear veto: any unrebutted objection blocks the trade, decided by Python, not the LLM
 - Kill switches: max open positions, max trades per hour, daily loss limit
+- No second buy of a token that is already open; a token the filter checked is skipped for `REJECT_COOLDOWN_SECONDS` (15 minutes) to save RPC credits
 - Risk: -6% stop, trailing stop 6% below the peak after +12%
+
+Known gap: the paper costs are estimates, and the daily loss limit still counts results before costs. Small stacks suffer most: at 8% of 20 euro, the token-account rent alone (about 0.002 SOL per new token, not refunded because the bot does not close token accounts) can be 10-20% of a position.
 
 Known gap: a stop fills at whatever price is left. One coin in the brief's rebuild fell 99.99% inside a minute, so a -6% stop can realise far more than -6%.
 

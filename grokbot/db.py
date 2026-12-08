@@ -93,9 +93,22 @@ def connect():
         conn.close()
 
 
+# Columns added after the first release; init_db adds them to older databases.
+_ADDED_COLUMNS = {
+    "positions": [("entry_costs_sol", "REAL"), ("mode", "TEXT")],
+    "exits": [("mode", "TEXT"), ("size_sol", "REAL"), ("gross_pnl_sol", "REAL"),
+              ("costs_sol", "REAL"), ("net_pnl_sol", "REAL")],
+}
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        for table, columns in _ADDED_COLUMNS.items():
+            existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+            for name, sql_type in columns:
+                if name not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
 
 def log_scan(mint: str, symbol: str | None, source: str, age_seconds: float | None,
@@ -139,12 +152,14 @@ def log_order(mint: str, side: str, mode: str, size_sol: float, price_usd: float
         )
 
 
-def open_position(mint: str, symbol: str, entry_price_usd: float, size_sol: float) -> None:
+def open_position(mint: str, symbol: str, entry_price_usd: float, size_sol: float,
+                  entry_costs_sol: float | None = None, mode: str = "paper") -> None:
     with connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO positions (mint, symbol, entry_ts, entry_price_usd, size_sol, "
-            "peak_price_usd, trailing_armed, status) VALUES (?,?,?,?,?,?,0,'open')",
-            (mint, symbol, time.time(), entry_price_usd, size_sol, entry_price_usd),
+            "peak_price_usd, trailing_armed, status, entry_costs_sol, mode) "
+            "VALUES (?,?,?,?,?,?,0,'open',?,?)",
+            (mint, symbol, time.time(), entry_price_usd, size_sol, entry_price_usd, entry_costs_sol, mode),
         )
 
 
@@ -167,12 +182,33 @@ def open_positions() -> list[sqlite3.Row]:
         return conn.execute("SELECT * FROM positions WHERE status='open'").fetchall()
 
 
-def log_exit(mint: str, reason: str, exit_price_usd: float, pnl_pct: float) -> None:
+def log_exit(mint: str, reason: str, exit_price_usd: float, pnl_pct: float, mode: str | None = None,
+             size_sol: float | None = None, gross_pnl_sol: float | None = None,
+             costs_sol: float | None = None, net_pnl_sol: float | None = None) -> None:
     with connect() as conn:
         conn.execute(
-            "INSERT INTO exits (ts, mint, reason, exit_price_usd, pnl_pct) VALUES (?,?,?,?,?)",
-            (time.time(), mint, reason, exit_price_usd, pnl_pct),
+            "INSERT INTO exits (ts, mint, reason, exit_price_usd, pnl_pct, mode, size_sol, "
+            "gross_pnl_sol, costs_sol, net_pnl_sol) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (time.time(), mint, reason, exit_price_usd, pnl_pct, mode, size_sol, gross_pnl_sol,
+             costs_sol, net_pnl_sol),
         )
+
+
+def has_open_position(mint: str) -> bool:
+    with connect() as conn:
+        row = conn.execute("SELECT 1 FROM positions WHERE mint=? AND status='open'", (mint,)).fetchone()
+        return row is not None
+
+
+def recently_filtered(mint: str, within_seconds: float) -> bool:
+    """True if the filter already logged a decision (pass, reject or error) for
+    this mint within the window."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM decisions WHERE mint=? AND stage='filter' AND ts > ? LIMIT 1",
+            (mint, time.time() - within_seconds),
+        ).fetchone()
+        return row is not None
 
 
 def trades_in_last_hour() -> int:

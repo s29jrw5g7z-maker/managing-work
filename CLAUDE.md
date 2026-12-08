@@ -7,6 +7,7 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - Discovery only, no orders: `python main.py scan-once`
 - Bot plus dashboard (http://127.0.0.1:8787): `python main.py run --dashboard`
 - Close every position: `python main.py flatten`
+- Paper result after estimated costs and the go-live bar: `python main.py report`
 - Tests (no network, no keys): `pip install -r requirements-dev.txt && python -m pytest -q tests`
 - Before committing: run the tests and `python -m py_compile main.py grokbot/*.py grokbot/agents/*.py grokbot/sources/*.py`
 

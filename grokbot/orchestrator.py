@@ -29,7 +29,14 @@ async def _clear_flatten_flag() -> None:
         path.unlink()
 
 
+def _skip_candidate(mint: str) -> bool:
+    """Already held, or the filter looked at it within the cooldown window."""
+    return db.has_open_position(mint) or db.recently_filtered(mint, CONFIG.reject_cooldown_seconds)
+
+
 async def evaluate_candidate(candidate) -> None:
+    if _skip_candidate(candidate.mint):
+        return
     evidence = await filter_agent.run_safe(candidate)
     if evidence is None:
         return  # already logged by filter_agent
@@ -60,6 +67,9 @@ async def evaluate_candidate(candidate) -> None:
 
 
 async def maybe_buy(candidate) -> None:
+    if db.has_open_position(candidate.mint):
+        db.log_decision(candidate.mint, "executor", "reject", reason="already_open")
+        return
     open_count = len(db.open_positions())
     if open_count >= CONFIG.max_open_positions:
         db.log_decision(candidate.mint, "executor", "reject", reason="max_open_positions")
