@@ -1,6 +1,6 @@
 """`python main.py report`: the night report after estimated costs, and
-whether the agreed go-live bar is met (50+ closed paper trades, positive
-after costs). Read-only."""
+the paper test (50+ closed paper trades, positive after costs) as information.
+The user dropped that bar as a condition for going live on 2026-12-08. Read-only."""
 from __future__ import annotations
 
 import sqlite3
@@ -69,11 +69,10 @@ def format_text(r: dict) -> str:
     lines.append("")
     if r["mode"] == "paper":
         if r["meets_paper_bar"]:
-            lines.append(f"Paper-drempel gehaald ({r['costed']} trades, winst na kosten). "
-                         "Live gaan blijft jouw beslissing: zeg zelf 'go live'.")
+            lines.append(f"Paper-test gehaald ({r['costed']} trades, winst na kosten).")
         else:
             todo = max(0, MIN_PAPER_TRADES - r["costed"])
-            lines.append("Paper-drempel NIET gehaald (" + (f"nog {todo} trades nodig" if todo
-                                                            else "niet positief na kosten") + "). Niet live gaan.")
+            lines.append("Paper-test nog niet gehaald (" + (f"nog {todo} trades tot 50" if todo
+                                                             else "niet positief na kosten") + ").")
     lines.append(time.strftime("Gemaakt %Y-%m-%d %H:%M UTC", time.gmtime()))
     return "\n".join(lines)

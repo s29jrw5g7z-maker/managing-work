@@ -29,7 +29,7 @@ Plak keys en wachtwoorden alleen in Railway, nooit in een chat.
    - **Root Directory:** `/coredesk`
 
    Railway vindt dan zelf het `Dockerfile` en bouwt de bot.
-4. **Volume (opslag voor je trades):** voeg een **Volume** toe aan deze service, met bijvoorbeeld `/data` als mount path. De bot gebruikt het volume vanzelf. Zonder volume ben je je papieren trades kwijt bij elke herstart. Dan haal je de 50 trades nooit, die je nodig hebt voordat je live mag.
+4. **Volume (opslag voor je trades):** voeg een **Volume** toe aan deze service, met bijvoorbeeld `/data` als mount path. De bot gebruikt het volume vanzelf. Zonder volume ben je je trades en open posities kwijt bij elke herstart. Live is dat gevaarlijk: de bot vergeet dan munten die nog in je wallet staan.
 
 ## 3. Instellingen (Variables)
 
@@ -71,10 +71,44 @@ Je krijgt dan een melding bij elke koop, elke verkoop, een kill switch, en een v
 
 - **Pauze:** geen nieuwe buys en geen scans meer, zodat je ook geen Helius-tegoed verbruikt. Open posities worden wel bewaakt (stop en trailing stop blijven werken). Tik op **Hervat** om weer te beginnen.
 - **Alles verkopen:** verkoopt alle open posities binnen een paar seconden.
-- **Nachtrapport:** het resultaat na geschatte kosten, en of de drempel voor live gaan gehaald is.
+- **Nachtrapport:** het resultaat na geschatte kosten.
 - **Koppelingen:** een overzicht van wat gekoppeld is en wat nog mist.
 - **Stoppen:** zet in Railway de service op pauze of verwijder de deployment.
 
-## Live gaan (pas later)
+## Live gaan
 
-Pas na minstens 50 papieren trades die na kosten positief zijn, en nadat je zelf "go live" hebt gezegd. Daarvoor heb je ook een Jupiter API-key en een burner wallet nodig. Live gaan vraagt bewust een extra stap in Railway (`LIVE_TRADING=true` en `--yes` in het startcommando), zodat het nooit per ongeluk gebeurt.
+Je hebt zelf besloten zonder de 50 papieren trades live te gaan. Dat betekent echte transacties met echt geld. Er is geen weg terug als een coin wegvalt: een stop van -6% kan bij een crash -50% of erger worden. Zet er alleen geld op dat je kwijt mag.
+
+**1. Burner wallet (in Phantom)**
+- Maak in Phantom een **nieuw account** aan, alleen voor de bot. Gebruik nooit je gewone account.
+- Exporteer de **privésleutel van dat nieuwe account** (bij de instellingen van dat account). Dat is een lange reeks letters en cijfers. Deel nooit je herstelzin (de 12 woorden).
+- Stuur er SOL naartoe: je stapel plus ongeveer 0,03 SOL extra voor fees en tokenaccounts.
+
+**2. Jupiter API-key**
+- Maak een gratis key aan op **portal.jup.ag** en kopieer hem.
+
+**3. Railway, tab Variables** (Raw Editor, voeg toe):
+```
+LIVE_TRADING=true
+SOLANA_PRIVATE_KEY=<privésleutel van het burner-account>
+JUPITER_API_KEY=<je Jupiter-key>
+STACK_SIZE_SOL=<je stapel in SOL>
+```
+Elke trade is 8% van `STACK_SIZE_SOL`. Hou de stapel klein, maar niet té klein: elke nieuwe coin kost ongeveer 0,002 SOL huur voor een tokenaccount, en die krijg je niet terug. Bij een stapel van 0,5 SOL is dat 5% van elke trade, bij 0,25 SOL al 10%.
+
+**4. Railway, Settings → Deploy → Custom Start Command:**
+```
+python main.py run --dashboard --yes
+```
+Zonder `--yes` weigert de bot live te starten. Zo kan het nooit per ongeluk gebeuren.
+
+**5. Controleren**
+- In **Deployments → Logs** staat dan: `LIVE: burner <adres> heeft X SOL`. Klopt het adres met je burner in Phantom?
+- Staat er "te weinig SOL" of "niet op te halen", dan stopt de bot. Stuur meer SOL of controleer je Helius-URL.
+- Op het dashboard staat rechtsboven **LIVE** in plaats van papier.
+
+**Terug naar papier of stoppen**
+- **Pauze**: geen nieuwe buys meer; stops blijven werken.
+- **Alles verkopen**: verkoopt alle open posities.
+- **Helemaal terug naar papier**: zet `LIVE_TRADING=false` in Variables (of verwijder de regel). Verkoop eerst alles, anders bewaakt de bot in papiermodus geen echte munten meer.
+- Je echte saldo zie je in Phantom. De cijfers op het dashboard zijn schattingen.

@@ -98,6 +98,13 @@ async def get_token_balance_raw(owner: str, mint: str) -> int:
     return total
 
 
+async def get_sol_balance(owner: str) -> int:
+    """SOL balance of `owner` in lamports. Raises on RPC failure."""
+    async with httpx.AsyncClient() as client:
+        result = await _rpc(client, "getBalance", [owner, {"commitment": "confirmed"}])
+    return int(result["value"])
+
+
 async def simulate_transaction(signed_tx_b64: str) -> dict:
     """Simulates a (signed or sig-verify-disabled) transaction. Used to
     confirm a token can actually be sold before buying it."""

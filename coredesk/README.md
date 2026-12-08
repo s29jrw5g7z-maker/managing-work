@@ -68,4 +68,4 @@ Phantom kan niet zonder jou tekenen. De bot tekent alleen lokaal in `desk/wallet
 
 ## Live gaan
 
-Pas na minstens 50 papieren trades die na kosten positief zijn (`python main.py report` zegt dat). Dan zelf "go live" zeggen, `LIVE_TRADING=true` zetten en een kleine stapel nemen. Een stop vult tegen de prijs die er op dat moment nog is: bij een crash kan het verlies veel groter zijn dan 6%.
+Jij zet de bot zelf live: `LIVE_TRADING=true`, een burner in `SOLANA_PRIVATE_KEY`, een `JUPITER_API_KEY` en een kleine `STACK_SIZE_SOL`. De 50-papieren-tradesregel is op 8 december 2026 op jouw verzoek geschrapt; het rapport toont het papieren resultaat nog wel. De bot start live alleen als de burner minstens één positie plus `LIVE_SOL_RESERVE` (0,02 SOL voor fees en verkopen) heeft, en koopt nooit als dat saldo eronder zou zakken. Stappen vanaf je iPhone: [IPHONE.md](IPHONE.md#live-gaan). Een stop vult tegen de prijs die er op dat moment nog is: bij een crash kan het verlies veel groter zijn dan 6%.

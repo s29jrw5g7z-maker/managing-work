@@ -33,6 +33,9 @@ async def scan_once() -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx logs every request URL at INFO; a Helius URL carries the API key, so keep those out of the logs.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     p = argparse.ArgumentParser(description="Core Desk")
     p.add_argument("command", choices=["run", "scan-once", "flatten", "dashboard", "report"])
     p.add_argument("--dashboard", action="store_true", help="with run: also serve the dashboard")
@@ -54,6 +57,18 @@ def main() -> None:
                                      "als je echt live wilt. Gestopt.") from None
                 if answer.strip().lower() != "yes":
                     raise SystemExit("gestopt")
+            from desk import rpc, wallet
+            from desk.guard import LAMPORTS_PER_SOL, position_size_lamports
+            pub = wallet.public_key()
+            try:
+                bal = asyncio.run(rpc.get_sol_balance(pub)) / LAMPORTS_PER_SOL
+            except Exception as exc:  # noqa: BLE001  no balance, no live start
+                raise SystemExit(f"LIVE: saldo van de burner niet op te halen ({type(exc).__name__}). Gestopt.") from None
+            need = position_size_lamports() / LAMPORTS_PER_SOL + CONFIG.live_sol_reserve
+            print(f"LIVE: burner {pub} heeft {bal:.4f} SOL; per trade {need - CONFIG.live_sol_reserve:.4f} SOL "
+                  f"+ {CONFIG.live_sol_reserve} SOL reserve")
+            if bal < need:
+                raise SystemExit(f"LIVE: te weinig SOL op {pub} ({bal:.4f}, nodig minstens {need:.4f}). Gestopt.")
         if a.dashboard:
             import threading
 

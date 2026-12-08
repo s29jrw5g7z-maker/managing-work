@@ -6,6 +6,8 @@ in paper mode."""
 from __future__ import annotations
 
 from solders.keypair import Keypair
+from solders.message import to_bytes_versioned
+from solders.signature import Signature
 from solders.transaction import VersionedTransaction
 
 from .config import CONFIG
@@ -31,10 +33,17 @@ def public_key() -> str:
 
 def sign_versioned_tx(unsigned_tx_bytes: bytes) -> bytes:
     """Deserializes an unsigned VersionedTransaction, signs it with the local
-    keypair, and returns the serialized signed transaction bytes. The key
+    keypair, and returns the serialized signed transaction bytes. Only this
+    wallet's signature slot is filled; any other signer slots (for example a
+    gasless swap where Jupiter pays the fee) are kept as they came. The key
     never leaves this process."""
     kp = _load_keypair()
     tx = VersionedTransaction.from_bytes(unsigned_tx_bytes)
     message = tx.message
-    signed = VersionedTransaction(message, [kp])
-    return bytes(signed)
+    n = message.header.num_required_signatures
+    signers = list(message.account_keys)[:n]
+    if kp.pubkey() not in signers:
+        raise RuntimeError("transaction does not ask for this wallet's signature")
+    sigs = list(tx.signatures) + [Signature.default()] * max(0, n - len(tx.signatures))
+    sigs[signers.index(kp.pubkey())] = kp.sign_message(to_bytes_versioned(message))
+    return bytes(VersionedTransaction.populate(message, sigs[:n]))

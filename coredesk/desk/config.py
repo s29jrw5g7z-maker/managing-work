@@ -103,6 +103,8 @@ class Config:
     trailing_trigger_pct: float = field(default_factory=lambda: _float("TRAILING_TRIGGER_PCT", 12.0))
     trailing_stop_pct: float = field(default_factory=lambda: _float("TRAILING_STOP_PCT", 6.0))
     slippage_bps: int = field(default_factory=lambda: _int("SLIPPAGE_BPS", 300))
+    # Live: SOL kept back for fees, token-account rent and sells. No buy that would dip below it.
+    live_sol_reserve: float = field(default_factory=lambda: _float("LIVE_SOL_RESERVE", 0.02))
 
     # --- Kill switches ---
     max_open_positions: int = field(default_factory=lambda: _int("MAX_OPEN_POSITIONS", 5))

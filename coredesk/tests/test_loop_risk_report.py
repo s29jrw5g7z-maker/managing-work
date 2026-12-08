@@ -87,7 +87,7 @@ def test_paper_exit_subtracts_costs(fakes, good, monkeypatch):
     assert db.open_positions() == []
     r = report.build()
     assert r["closed"] == 1 and r["losses"] == 1 and r["net_sol"] == pytest.approx(net)
-    assert "NIET gehaald" in report.format_text(r)
+    assert "Paper-test nog niet gehaald" in report.format_text(r)
 
 
 def test_dashboard_state_has_no_secrets(fakes, good, monkeypatch):

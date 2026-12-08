@@ -34,10 +34,22 @@ async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int
                      {"missing": missing})
         raise ExecutionRejected(f"live prerequisites missing: {missing}")
 
-    from . import wallet  # lazy: paper mode never touches the signing path
+    from . import rpc, wallet  # lazy: paper mode never touches the signing path
 
-    order = await jupiter.get_order(jupiter.SOL_MINT, c.mint, size_lamports, wallet.public_key(),
-                                    CONFIG.slippage_bps)
+    taker = wallet.public_key()
+    reserve = int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL)
+    balance = await rpc.get_sol_balance(taker)
+    if balance < size_lamports + reserve:
+        db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"sol_balance": balance / LAMPORTS_PER_SOL, "reserve_sol": CONFIG.live_sol_reserve})
+        raise ExecutionRejected(f"te weinig SOL: {balance / LAMPORTS_PER_SOL:.4f} in de wallet, nodig "
+                                f"{size_sol:.4f} + {CONFIG.live_sol_reserve} reserve")
+    order = await jupiter.get_order(jupiter.SOL_MINT, c.mint, size_lamports, taker, CONFIG.slippage_bps)
+    if not order.get("transaction"):
+        msg = order.get("errorMessage") or order.get("error") or "geen transactie"
+        db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"jupiter": msg})
+        raise ExecutionRejected(f"Jupiter: {msg}")
     impact = abs(float(order.get("priceImpactPct") or 0)) * 100
     if impact > CONFIG.max_price_impact_pct:
         db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",
@@ -74,6 +86,11 @@ async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str)
                      {"reason": reason, "error": "no token balance"})
         return {"status": "rejected", "price_usd": price_usd}
     order = await jupiter.get_order(mint, jupiter.SOL_MINT, amount, taker, CONFIG.slippage_bps)
+    if not order.get("transaction"):
+        msg = order.get("errorMessage") or order.get("error") or "geen transactie"
+        db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"reason": reason, "jupiter": msg})
+        return {"status": f"Jupiter: {msg}", "price_usd": price_usd}
     signed = jupiter.encode_signed_tx(wallet.sign_versioned_tx(jupiter.decode_unsigned_tx(order)))
     result = await jupiter.execute_signed(signed, order["requestId"])
     db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, result.get("signature"),

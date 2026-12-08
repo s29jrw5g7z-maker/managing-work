@@ -329,7 +329,7 @@ function render(st){
   $("rc-scan").textContent=rc.scanned; $("rc-pass").textContent=rc.passed_guard; $("rc-tr").textContent=rc.closed; $("rc-wl").textContent=rc.wins+"/"+rc.losses;
   $("rc-best").textContent=rc.best?sym(rc.best)+" "+sol(rc.best_sol,3):"–"; $("rc-worst").textContent=rc.worst?sym(rc.worst)+" "+sol(rc.worst_sol,3):"–";
   $("rc-costs").textContent=`Kosten afgetrokken: ${Number(rc.costs_sol).toFixed(4)} SOL · resultaat ${sol(rc.net_sol)} SOL (${Number(rc.multiple).toFixed(2)}x)`;
-  $("rc-bar").textContent=rc.meets_paper_bar?"Paper-drempel gehaald. Live gaan blijft jouw beslissing.":"Paper-drempel nog niet gehaald (50 trades, winst na kosten). Niet live gaan.";
+  $("rc-bar").textContent=st.mode==="live"?"Live: echte trades. Kosten zijn geschat; je wallet in Phantom is de waarheid.":rc.meets_paper_bar?"Paper-test gehaald (50 trades, winst na kosten).":"Paper-test nog niet gehaald (50 trades, winst na kosten).";
 
   const newest=st.ticker[0]; if(newest && lastToast!==null && newest.text!==lastToast) toast(newest.text);
   lastToast = newest ? newest.text : "";

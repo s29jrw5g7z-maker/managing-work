@@ -12,7 +12,7 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - Before committing: run the tests and `python -m py_compile main.py grokbot/*.py grokbot/agents/*.py grokbot/sources/*.py`
 
 ## Fixed rules (agreed with the user; do not change unless the user asks in their own words)
-- Paper mode is the default. Never set `LIVE_TRADING=true` until the user explicitly says "go live", and only after 50-100 paper trades that are positive after fees.
+- Paper mode is the default. `LIVE_TRADING=true` only after the user explicitly says "go live". The user dropped the 50-100 paper-trade bar on 2026-12-08 ("Schrap de 50-tradesregel, ik wil nu live"); the report still shows the paper result, as information only. The user sets live mode themselves (Railway Variables); never set it for them.
 - Position size 8% of `STACK_SIZE_SOL`. Stop at -6%. Trailing stop 6% below the peak once a position is +12%.
 - Kill switches: max 5 open positions, max 6 buys per hour, daily loss limit -20%.
 - Filters fail closed: any API error, 429 or missing field means reject. Keep every kill rule in `grokbot/agents/filter.py`, including the 24h volume, 24h trade count and single-holder checks.
