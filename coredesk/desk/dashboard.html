@@ -239,6 +239,17 @@ const SVG = "http://www.w3.org/2000/svg";
 function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!==undefined&&text!==null) e.textContent=String(text); return e; }
 function sv(tag, attrs, text){ const e=document.createElementNS(SVG,tag); for(const k in attrs) e.setAttribute(k, attrs[k]); if(text!==undefined) e.textContent=text; return e; }
 function clear(n){ while(n.firstChild) n.removeChild(n.firstChild); }
+const rolled={}, rafs={};
+// Numbers count up or down to the new value instead of jumping.
+function roll(key, to, paint){
+  const from = rolled[key]===undefined ? to : rolled[key]; rolled[key]=to;
+  cancelAnimationFrame(rafs[key]);
+  if(from===to){ paint(to); return; }
+  const t0=performance.now(), dur=700;
+  const tick=now=>{ const k=Math.min(1,(now-t0)/dur), e=1-Math.pow(1-k,3); paint(from+(to-from)*e);
+    if(k<1) rafs[key]=requestAnimationFrame(tick); };
+  rafs[key]=requestAnimationFrame(tick);
+}
 function sol(v, d=4){ return (v>=0?"+":"") + Number(v||0).toFixed(d); }
 function ago(ts, now){ const s=Math.max(0,now-ts); if(s<60) return Math.floor(s)+"s"; if(s<3600) return Math.floor(s/60)+"m"; return Math.floor(s/3600)+"u"; }
 function sym(s){ return "$" + String(s||"?").slice(0,14); }
@@ -313,15 +324,16 @@ function coinCard(st){
 
 function render(st){
   $("mode").textContent = st.mode==="live" ? "LIVE" : "papier"; $("mode").className = "pill " + (st.mode==="live"?"live":"paper");
-  const [i,f]=Number(st.balance).toFixed(4).split("."); const b=$("bal"); clear(b); b.appendChild(document.createTextNode(i+"."));
-  b.appendChild(el("small",null,f+" SOL"));
+  roll("bal", Number(st.balance), v=>{ const [i,f]=v.toFixed(4).split("."); const b=$("bal"); clear(b);
+    b.appendChild(document.createTextNode(i+".")); b.appendChild(el("small",null,f+" SOL")); });
   const m=$("mult"); m.textContent=Number(st.multiple).toFixed(2)+"x"; m.className="mult"+(st.multiple<1?" neg":"");
   $("balsub").textContent=`start ${st.stack} SOL · ${sol(st.balance-st.stack)} SOL · ${st.wins}W/${st.losses}L · na geschatte kosten`;
   const w=st.wallet||{}, ws=$("walsub");
   ws.hidden=!w.enabled;
   if(w.enabled){
-    ws.textContent = w.sol==null ? "Wallet: saldo nog niet opgehaald" :
-      `Wallet ${w.address||""}: ${Number(w.sol).toFixed(4)} SOL${w.ok?"":" (verouderd)"} · verschil met desk ${sol(w.drift_sol)} SOL (fees, rent, reserve ${w.reserve_sol})`;
+    if(w.sol==null) ws.textContent="Wallet: saldo nog niet opgehaald";
+    else roll("wal", Number(w.sol), v=>{ ws.textContent =
+      `Wallet ${w.address||""}: ${v.toFixed(4)} SOL${w.ok?"":" (verouderd)"} · verschil met desk ${sol(Number(w.sol)-Number(st.balance))} SOL (fees, rent, reserve ${w.reserve_sol})`; });
   }
   chart(st.curve);
   $("s-scan").textContent=st.scanned; $("s-sig").textContent=st.signals; $("s-tr").textContent=st.trades; $("s-wl").textContent=st.wins+"/"+st.losses;
