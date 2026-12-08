@@ -95,7 +95,7 @@ def connect():
 
 # Columns added after the first release; init_db adds them to older databases.
 _ADDED_COLUMNS = {
-    "positions": [("entry_costs_sol", "REAL"), ("mode", "TEXT")],
+    "positions": [("entry_costs_sol", "REAL"), ("mode", "TEXT"), ("slippage_pct", "REAL")],
     "exits": [("mode", "TEXT"), ("size_sol", "REAL"), ("gross_pnl_sol", "REAL"),
               ("costs_sol", "REAL"), ("net_pnl_sol", "REAL")],
 }
@@ -153,13 +153,15 @@ def log_order(mint: str, side: str, mode: str, size_sol: float, price_usd: float
 
 
 def open_position(mint: str, symbol: str, entry_price_usd: float, size_sol: float,
-                  entry_costs_sol: float | None = None, mode: str = "paper") -> None:
+                  entry_costs_sol: float | None = None, mode: str = "paper",
+                  slippage_pct: float | None = None) -> None:
     with connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO positions (mint, symbol, entry_ts, entry_price_usd, size_sol, "
-            "peak_price_usd, trailing_armed, status, entry_costs_sol, mode) "
-            "VALUES (?,?,?,?,?,?,0,'open',?,?)",
-            (mint, symbol, time.time(), entry_price_usd, size_sol, entry_price_usd, entry_costs_sol, mode),
+            "peak_price_usd, trailing_armed, status, entry_costs_sol, mode, slippage_pct) "
+            "VALUES (?,?,?,?,?,?,0,'open',?,?,?)",
+            (mint, symbol, time.time(), entry_price_usd, size_sol, entry_price_usd, entry_costs_sol, mode,
+             slippage_pct),
         )
 
 

@@ -38,6 +38,17 @@ async def get_order(input_mint: str, output_mint: str, amount_lamports: int,
         return resp.json()
 
 
+async def get_quote(input_mint: str, output_mint: str, amount: int) -> dict:
+    """GET /swap/v2/order without a taker: a quote only, no transaction.
+    Used by the Filter to check that a token can be sold again. Raises on
+    HTTP error; callers must fail closed."""
+    params = {"inputMint": input_mint, "outputMint": output_mint, "amount": amount}
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(f"{BASE}/swap/v2/order", params=params, headers=_headers(), timeout=20)
+        resp.raise_for_status()
+        return resp.json()
+
+
 async def execute_signed(signed_tx_b64: str, request_id: str) -> dict:
     async with httpx.AsyncClient() as client:
         resp = await client.post(

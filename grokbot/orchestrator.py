@@ -63,10 +63,10 @@ async def evaluate_candidate(candidate) -> None:
                         reason=f"score={score:.2f} unrebutted={bear_result['unrebutted_count']}")
         return
 
-    await maybe_buy(candidate)
+    await maybe_buy(candidate, evidence.get("round_trip_loss_pct"))
 
 
-async def maybe_buy(candidate) -> None:
+async def maybe_buy(candidate, round_trip_loss_pct: float | None = None) -> None:
     if db.has_open_position(candidate.mint):
         db.log_decision(candidate.mint, "executor", "reject", reason="already_open")
         return
@@ -82,7 +82,7 @@ async def maybe_buy(candidate) -> None:
         return
 
     try:
-        result = await executor.buy(candidate)
+        result = await executor.buy(candidate, round_trip_loss_pct)
         db.log_decision(candidate.mint, "executor", "pass", detail=result)
         logger.info("BUY %s (%s) size=%.4f SOL status=%s", candidate.symbol, candidate.mint,
                     result.get("size_sol", 0.0), result.get("status"))

@@ -24,11 +24,13 @@ None of these three rules is verified by data in the research brief. Use them to
 Any API error, 429 or missing field means reject.
 
 - Mint authority and freeze authority revoked (RPC ground truth)
+- Token program is SPL Token or Token-2022, and Token-2022 coins carry only metadata/group extensions (a transfer fee, transfer hook, permanent delegate, pausable or any other extension means reject)
 - Liquidity floor, 24h volume floor, 24h trade-count floor
 - Market cap / liquidity ratio cap
-- Largest single holder cap, top-10 cap (pool excluded), creator-split heuristic
-- RugCheck `rugged` flag and LP-lock cross-check
-- Deployer denylist (`config/deployer_denylist.txt`, add rug deployers yourself)
+- Largest single holder cap, top-10 cap (every pool and its vaults excluded by owner), creator-split heuristic
+- RugCheck full report: `rugged` flag, LP of the traded pool at least 50% locked (pool missing from the report means reject)
+- Creator known, not on the deployer denylist (`config/deployer_denylist.txt`, add rug deployers yourself), and holding at most `MAX_DEV_HOLDER_PCT` (3%) of supply (RPC balance)
+- Sell check: a Jupiter quote to buy the position size and sell it back must exist, and the round trip may lose at most twice `MAX_PRICE_IMPACT_PCT`; paper trades use that measured cost when it is above the estimate
 - Bear veto: any unrebutted objection blocks the trade, decided by Python, not the LLM
 - Kill switches: max open positions, max trades per hour, daily loss limit
 - No second buy of a token that is already open; a token the filter checked is skipped for `REJECT_COOLDOWN_SECONDS` (15 minutes) to save RPC credits

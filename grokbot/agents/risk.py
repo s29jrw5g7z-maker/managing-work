@@ -22,7 +22,7 @@ def _record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> None:
     gross = size * pnl_pct / 100
     mode = pos["mode"] or "paper"
     if mode == "paper":
-        trade_costs = (pos["entry_costs_sol"] or 0.0) + costs.sell_costs_sol(size + gross)
+        trade_costs = (pos["entry_costs_sol"] or 0.0) + costs.sell_costs_sol(size + gross, pos["slippage_pct"])
         net = gross - trade_costs
     else:
         trade_costs = net = None

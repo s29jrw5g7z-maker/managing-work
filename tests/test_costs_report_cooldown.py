@@ -124,3 +124,14 @@ def test_held_token_is_not_evaluated_or_bought_again(monkeypatch, good_candidate
 def test_default_cooldown_is_15_minutes():
     assert CONFIG.reject_cooldown_seconds == 900
     assert costs.buy_costs_sol(0) == pytest.approx(RENT + FEE)
+
+
+def test_measured_round_trip_raises_paper_slippage(good_candidate):
+    result = asyncio.run(executor.buy(good_candidate, round_trip_loss_pct=5.0))
+    size = result["size_sol"]
+    assert db.open_positions()[0]["slippage_pct"] == pytest.approx(2.5)
+    assert result["estimated_costs_sol"] == pytest.approx(RENT + FEE + size * 2.5 / 100)
+
+
+def test_cheap_round_trip_keeps_the_estimate_as_floor():
+    assert costs.slippage_pct(0.4) == pytest.approx(SLIP)
