@@ -124,6 +124,10 @@ class Config:
     # --- Size and exits ---
     stack_size_sol: float = field(default_factory=lambda: _float("STACK_SIZE_SOL", 1.0))
     position_size_pct: float = field(default_factory=lambda: _float("POSITION_SIZE_PCT", 8.0))
+    # Compounding: position size grows with realized profit (never shrinks below the base size),
+    # capped at COMPOUND_MAX_MULTIPLE x the base stack. Off by default; set COMPOUND=true to turn it on.
+    compound: bool = field(default_factory=lambda: _bool("COMPOUND", False))
+    compound_max_multiple: float = field(default_factory=lambda: _float("COMPOUND_MAX_MULTIPLE", 3.0))
     stop_loss_pct: float = field(default_factory=lambda: _float("STOP_LOSS_PCT", -6.0))
     trailing_trigger_pct: float = field(default_factory=lambda: _float("TRAILING_TRIGGER_PCT", 12.0))
     trailing_stop_pct: float = field(default_factory=lambda: _float("TRAILING_STOP_PCT", 6.0))

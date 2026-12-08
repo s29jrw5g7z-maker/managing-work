@@ -34,8 +34,21 @@ class Reject(Exception):
         self.detail = detail
 
 
+def effective_stack_sol() -> float:
+    """Base stack, plus realized profit when compounding (profit only, capped). Losses never
+    shrink it below the base, and the daily loss limit keeps using the fixed base stack."""
+    base = CONFIG.stack_size_sol
+    if not CONFIG.compound:
+        return base
+    try:
+        profit = max(0.0, db.net_pnl_total_sol())
+    except Exception:
+        return base
+    return min(base + profit, base * max(1.0, CONFIG.compound_max_multiple))
+
+
 def position_size_lamports() -> int:
-    return int(CONFIG.stack_size_sol * CONFIG.position_size_pct / 100.0 * LAMPORTS_PER_SOL)
+    return int(effective_stack_sol() * CONFIG.position_size_pct / 100.0 * LAMPORTS_PER_SOL)
 
 
 def _read_list(path: str) -> set[str]:
