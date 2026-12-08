@@ -1,4 +1,29 @@
 # Wallets the COPY agent follows: one Solana address per line.
-# COPY votes yes when one of these wallets already holds the coin.
-# Only add wallets you chose yourself (for example from a trader you watched
-# on GMGN or Birdeye). Up to 10 are checked per coin, via your RPC.
+# COPY votes yes only when one of these wallets BOUGHT the coin itself (paid
+# SOL). Coins that were only sent to it (airdrops) are ignored: scammers drop
+# coins into well-known wallets to fake interest. Up to 10 are checked per coin.
+#
+# Source: kolscan.io leaderboard and madeonsol.com, 8 Dec 2026 (snapshots, not
+# verified by the bot). On-chain check of 8 Dec 2026 in the comments.
+# Remove the "# " in front of a line to follow that wallet too.
+
+# slingoor: +647.67 SOL in the kolscan window; very active
+5YRgrP3mjGzrzirYYN5HAQH19cTYREYwGxW6XRJQUzij
+# trunoest: 30 win / 22 loss (57.7%), ~471 SOL, very active
+ardinRsN1mNYVeoJWTBsWeYeXvuR9UUDGMsCDKpb6AT
+# Iced (icedknife): 12 win / 0 loss, active (small sample)
+DrJ6SnDXkEsPeGdmSs93v5rwWumv5QMvAGSZjAyWSd5o
+# cupsey: well known, ~377 SOL, active; stats from 1 Apr 2026
+2fg5QD1eD7rzNNCsvnhmXFm5hqNgwTTG8p7kQ6f3rx6f
+
+# Not followed (yet):
+# decu: 54 win / 93 loss (36.7%), no profit figure; ~941 SOL
+# 4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9
+# Mitch: 1 win / 0 loss, too few trades to judge
+# 4Be9CvxqHW6BYiRAxW9Q3xu1ycTMWaL5z8NX4HR3ha7t
+# Yenni: 4 win / 1 loss, too few trades; ~4.6 SOL
+# 5B52w1ZW9tuwUduueP5J7HXz5AcGfruGoX6YoAudvyxG
+# LJC: 0 win / 0 loss, no data
+# 6HJetMbdHBuk3mLUainxAPpBpWzDgYbHGTS2TqDAUSX2
+# marcell: inactive (last trade 4+ days ago), stats from 1 Apr 2026
+# FixmSpsBa7ew26gWdiqpoMAgKRFgbSXFbGAgfMZw67X

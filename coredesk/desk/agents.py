@@ -4,6 +4,7 @@ abstain with a short note. An agent without a real data source abstains; it
 never invents a yes. The core (core.py) counts the votes."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -119,20 +120,32 @@ def load_copy_wallets() -> list[str]:
 
 
 async def copy(c: Candidate) -> dict:
+    """Yes when a followed wallet bought the coin itself. Holding alone is not
+    enough: scammers airdrop coins into well-known wallets to fake interest."""
     wallets = load_copy_wallets()
     if not wallets:
         return vote("COPY", "abstain", "geen wallets in config/copy_wallets.txt")
-    holding = 0
-    for w in wallets[:10]:
+    watched = wallets[:10]
+    try:
+        balances = await asyncio.gather(*(rpc.get_token_balance_raw(w, c.mint) for w in watched))
+    except Exception as exc:  # noqa: BLE001  unknown is not a yes
+        logger.info("COPY: balance lookup failed for a wallet: %s", type(exc).__name__)
+        return vote("COPY", "abstain", "RPC fout bij wallet-check")
+    holders = [w for w, b in zip(watched, balances) if b > 0]
+    bought = airdropped = 0
+    for w in holders:
         try:
-            if await rpc.get_token_balance_raw(w, c.mint) > 0:
-                holding += 1
-        except Exception as exc:  # noqa: BLE001  unknown is not a yes
-            logger.info("COPY: balance lookup failed for a wallet: %s", type(exc).__name__)
-            return vote("COPY", "abstain", "RPC fout bij wallet-check")
-    if holding:
-        return vote("COPY", "yes", f"{holding}/{min(len(wallets), 10)} gevolgde wallets erin")
-    return vote("COPY", "abstain", f"0/{min(len(wallets), 10)} gevolgde wallets")
+            if await rpc.wallet_bought(w, c.mint):
+                bought += 1
+            else:
+                airdropped += 1
+        except Exception as exc:  # noqa: BLE001  can't verify: not counted
+            logger.info("COPY: buy check failed: %s", type(exc).__name__)
+            airdropped += 1
+    extra = f", {airdropped} niet zelf gekocht (genegeerd)" if airdropped else ""
+    if bought:
+        return vote("COPY", "yes", f"{bought}/{len(watched)} gevolgde wallets kochten erin{extra}")
+    return vote("COPY", "abstain", f"0/{len(watched)} gevolgde wallets kochten{extra}")
 
 
 def hold(ev: dict) -> dict:

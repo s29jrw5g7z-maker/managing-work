@@ -40,13 +40,39 @@ def test_missing_data_abstains_never_yes(good):
     assert all(x["vote"] == "abstain" for x in v.values())
 
 
-def test_copy_wallets(fakes, good):
+def test_copy_wallets(fakes, good, monkeypatch):
     with open(os.environ["COPY_WALLETS_PATH"], "w") as f:
         f.write("# comment\nWALLET1\nWALLET2  # note\n")
     assert agents.load_copy_wallets() == ["WALLET1", "WALLET2"]
     assert votes(good)["COPY"]["vote"] == "abstain"
     fakes["copy_balance"] = 5
-    assert votes(good)["COPY"] == {"agent": "COPY", "vote": "yes", "note": "2/2 gevolgde wallets erin"}
+    bought = {"WALLET1": True, "WALLET2": False}
+
+    async def fake_bought(owner, mint):
+        return bought[owner]
+
+    monkeypatch.setattr(agents.rpc, "wallet_bought", fake_bought)
+    assert votes(good)["COPY"] == {"agent": "COPY", "vote": "yes",
+                                   "note": "1/2 gevolgde wallets kochten erin, 1 niet zelf gekocht (genegeerd)"}
+    bought["WALLET1"] = False                       # both only received it: an airdrop is not a yes
+    assert votes(good)["COPY"]["vote"] == "abstain"
+
+
+def test_bought_in_tx_tells_a_buy_from_an_airdrop():
+    from desk.rpc import bought_in_tx
+    W, M = "WALLET", "MINT"
+
+    def tx(payer, pre_sol, post_sol, got=True):
+        bal = lambda amt: [{"mint": M, "owner": W, "uiTokenAmount": {"amount": str(amt)}}]
+        return {"transaction": {"message": {"accountKeys": [{"pubkey": payer}]}},
+                "meta": {"err": None, "fee": 5000, "preBalances": [pre_sol], "postBalances": [post_sol],
+                         "preTokenBalances": bal(0), "postTokenBalances": bal(100 if got else 0)}}
+
+    assert bought_in_tx(tx(W, 1_000_000_000, 900_000_000), W, M)            # paid 0.1 SOL: a buy
+    assert not bought_in_tx(tx("SCAMMER", 1_000_000_000, 900_000_000), W, M)  # someone else paid: airdrop
+    assert not bought_in_tx(tx(W, 1_000_000_000, 999_990_000), W, M)        # only the fee: no purchase
+    assert not bought_in_tx(tx(W, 1_000_000_000, 900_000_000, got=False), W, M)
+    assert not bought_in_tx(None, W, M)
 
 
 def V(**kw):

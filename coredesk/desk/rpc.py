@@ -98,6 +98,56 @@ async def get_token_balance_raw(owner: str, mint: str) -> int:
     return total
 
 
+MIN_BUY_LAMPORTS = 1_000_000  # 0.001 SOL: below this a "buy" is dust, not a purchase
+
+
+def bought_in_tx(tx: dict | None, owner: str, mint: str) -> bool:
+    """True when `owner` paid for this transaction, received `mint`, and spent
+    SOL beyond the fee: a purchase, not an airdrop sent by someone else."""
+    if not tx or (tx.get("meta") or {}).get("err") is not None:
+        return False
+    meta = tx["meta"]
+    keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
+    if not keys:
+        return False
+    payer = keys[0]["pubkey"] if isinstance(keys[0], dict) else keys[0]
+    if payer != owner:
+        return False
+
+    def held(balances) -> int:
+        return sum(int(b["uiTokenAmount"]["amount"]) for b in balances or []
+                   if b.get("mint") == mint and b.get("owner") == owner)
+
+    if held(meta.get("postTokenBalances")) <= held(meta.get("preTokenBalances")):
+        return False
+    spent = meta["preBalances"][0] - meta["postBalances"][0] - int(meta.get("fee") or 0)
+    wsol = "So11111111111111111111111111111111111111112"
+
+    def wsol_held(balances) -> int:
+        return sum(int(b["uiTokenAmount"]["amount"]) for b in balances or []
+                   if b.get("mint") == wsol and b.get("owner") == owner)
+
+    spent += wsol_held(meta.get("preTokenBalances")) - wsol_held(meta.get("postTokenBalances"))
+    return spent >= MIN_BUY_LAMPORTS
+
+
+async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
+    """Did `owner` buy `mint` itself (paid SOL), rather than receive it? Looks
+    at the oldest transactions of its token account(s). Raises on RPC failure."""
+    async with httpx.AsyncClient() as client:
+        accs = await _rpc(client, "getTokenAccountsByOwner", [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
+        for acc in accs.get("value", []):
+            if int(acc["account"]["data"]["parsed"]["info"]["tokenAmount"]["amount"]) <= 0:
+                continue
+            sigs = await _rpc(client, "getSignaturesForAddress", [acc["pubkey"], {"limit": 50}])
+            for sig in list(reversed(sigs or []))[:max_txs]:  # oldest first: the purchase that funded it
+                tx = await _rpc(client, "getTransaction", [sig["signature"], {
+                    "encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+                if bought_in_tx(tx, owner, mint):
+                    return True
+    return False
+
+
 async def get_sol_balance(owner: str) -> int:
     """SOL balance of `owner` in lamports. Raises on RPC failure."""
     async with httpx.AsyncClient() as client:
