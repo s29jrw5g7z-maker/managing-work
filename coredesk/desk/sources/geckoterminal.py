@@ -40,8 +40,8 @@ async def new_pools() -> list[dict]:
     return data.get("data", [])
 
 
-async def trending_pools() -> list[dict]:
-    data = await _get("/networks/solana/trending_pools")
+async def trending_pools(duration: str = "1h") -> list[dict]:
+    data = await _get("/networks/solana/trending_pools", params={"duration": duration})
     return data.get("data", [])
 
 

@@ -29,13 +29,13 @@ def test_migrations_wait_until_old_enough(monkeypatch):
     q = asyncio.Queue()
     q.put_nowait({"mint": "NEW"})
     asyncio.run(scout.drain_migrations(q))
-    assert seen == [[]] and "NEW" in scout.PENDING          # too young: not looked up yet
+    assert seen == [] and "NEW" in scout.PENDING            # too young: not looked up yet
 
     scout.PENDING["NEW"][0] -= CONFIG.min_age_seconds + 1      # 15 minutes later
     asyncio.run(scout.drain_migrations(asyncio.Queue()))
     assert seen[-1] == ["NEW"]
     asyncio.run(scout.drain_migrations(asyncio.Queue()))
-    assert seen[-1] == []                                      # re-checked at most every 5 minutes
+    assert len(seen) == 1                                      # re-checked at most every 5 minutes
 
     scout.PENDING["NEW"][0] -= scout.PENDING_GIVE_UP_SECONDS
     asyncio.run(scout.drain_migrations(asyncio.Queue()))

@@ -1,12 +1,20 @@
 """Discovery: PumpPortal migrations plus GeckoTerminal new and trending pools,
 enriched by DexScreener. Only pairs inside the age and market-cap window come
 out. Any enrichment error drops the batch instead of passing on partial
-data."""
+data.
+
+New pools and migrations are seconds old when they are seen, far below the
+minimum age, so both wait in PENDING and are looked up again once they are
+old enough. Trending pools are already in the window and are looked up at
+once. GeckoTerminal shares its keyless rate limit with every app on the
+host's IP, so trending is fetched once a minute (alternating 5m and 1h)
+while new pools are fetched every pass."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
+from datetime import datetime
 
 from . import db
 from .candidate import Candidate
@@ -22,9 +30,19 @@ TRENDING_RANK: dict[str, int] = {}
 # are re-checked until they enter the window or grow too old.
 # mint -> [first_seen_ts, last_checked_ts]
 PENDING: dict[str, list[float]] = {}
-PENDING_MAX = 1000
+PENDING_SOURCE: dict[str, str] = {}     # mint -> source label (default: migration)
+PENDING_MAX = 6000
 PENDING_RECHECK_SECONDS = 300
 PENDING_GIVE_UP_SECONDS = 6 * 3600
+# Most fresh pools never reach the market-cap floor; stop re-checking them sooner.
+NEW_POOL_GIVE_UP_SECONDS = 2 * 3600
+DUE_PER_PASS = 150                      # 5 DexScreener calls of 30 mints
+MIGRATION = "pumpportal_migration"
+NEW_POOL = "geckoterminal_new"
+
+TRENDING_EVERY_SECONDS = 60
+TRENDING_DURATIONS = ("5m", "1h")
+_trending_state = {"last": 0.0, "turn": 0}
 
 # Log a scan row at most once per mint per cooldown, not every pass.
 _last_logged: dict[str, float] = {}
@@ -98,30 +116,75 @@ def _mints_from_pools(pools: list[dict]) -> list[str]:
     return list(dict.fromkeys(mints))
 
 
-async def poll_once() -> list[Candidate]:
+def _created_ts(pool: dict, now: float) -> float:
+    """Pool creation time from GeckoTerminal, else now (a pool is new when we see it)."""
+    raw = (pool.get("attributes") or {}).get("pool_created_at")
+    if raw:
+        try:
+            ts = datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+            if ts <= now:
+                return ts
+        except ValueError:
+            pass
+    return now
+
+
+def add_pending(mint: str, source: str, first_seen: float) -> None:
+    if mint in PENDING:
+        return
+    PENDING[mint] = [first_seen, 0.0]
+    PENDING_SOURCE[mint] = source
+
+
+def _trim_pending() -> None:
+    while len(PENDING) > PENDING_MAX:  # dicts keep insertion order: drop the oldest
+        mint = next(iter(PENDING))
+        del PENDING[mint]
+        PENDING_SOURCE.pop(mint, None)
+
+
+async def poll_once(now: float | None = None) -> list[Candidate]:
+    now = time.time() if now is None else now
     try:
         new = await geckoterminal.new_pools()
     except Exception as exc:  # noqa: BLE001
         logger.warning("geckoterminal new_pools failed: %s", exc)
         new = []
+    for pool in new:  # too young to judge now: wait in PENDING until old enough
+        for mint in _mints_from_pools([pool]):
+            add_pending(mint, NEW_POOL, _created_ts(pool, now))
+    _trim_pending()
+
+    if now - _trending_state["last"] < TRENDING_EVERY_SECONDS:
+        return []
+    duration = TRENDING_DURATIONS[_trending_state["turn"] % len(TRENDING_DURATIONS)]
+    _trending_state["turn"] += 1
+    _trending_state["last"] = now
     try:
-        trending = await geckoterminal.trending_pools()
-        TRENDING_RANK.clear()
-        TRENDING_RANK.update({m: i + 1 for i, m in enumerate(_mints_from_pools(trending))})
+        trending = await geckoterminal.trending_pools(duration)
     except Exception as exc:  # noqa: BLE001
         logger.warning("geckoterminal trending failed: %s", exc)
-        trending = []
-    mints = _mints_from_pools(new + trending)
+        return []
+    mints = _mints_from_pools(trending)
+    TRENDING_RANK.clear()
+    TRENDING_RANK.update({m: i + 1 for i, m in enumerate(mints)})
     return await enrich(mints, "geckoterminal")
 
 
-def due_migrations(now: float, max_items: int = 60) -> list[str]:
-    """Pending mints old enough to look at again; drops those that waited too long."""
+def _give_up_after(mint: str) -> float:
+    return NEW_POOL_GIVE_UP_SECONDS if PENDING_SOURCE.get(mint) == NEW_POOL else PENDING_GIVE_UP_SECONDS
+
+
+def due_migrations(now: float, max_items: int = DUE_PER_PASS) -> list[str]:
+    """Pending mints old enough to look at again; drops those that waited too long.
+    Never-checked mints go first, then the ones checked longest ago."""
     for mint, (first, _) in list(PENDING.items()):
-        if now - first > PENDING_GIVE_UP_SECONDS:
+        if now - first > _give_up_after(mint):
             del PENDING[mint]
+            PENDING_SOURCE.pop(mint, None)
     due = [m for m, (first, last) in PENDING.items()
            if now - first >= CONFIG.min_age_seconds and now - last >= PENDING_RECHECK_SECONDS]
+    due.sort(key=lambda m: PENDING[m][1])
     return due[:max_items]
 
 
@@ -129,14 +192,19 @@ async def drain_migrations(queue: asyncio.Queue) -> list[Candidate]:
     now = time.time()
     while not queue.empty():
         mint = queue.get_nowait().get("mint")
-        if mint and mint not in PENDING:
-            PENDING[mint] = [now, 0.0]
-    while len(PENDING) > PENDING_MAX:  # dicts keep insertion order: drop the oldest
-        del PENDING[next(iter(PENDING))]
+        if mint:
+            add_pending(mint, MIGRATION, now)
+    _trim_pending()
     due = due_migrations(now)
     for mint in due:
         PENDING[mint][1] = now
-    found = await enrich(due, "pumpportal_migration")
+    by_source: dict[str, list[str]] = {}
+    for mint in due:
+        by_source.setdefault(PENDING_SOURCE.get(mint, MIGRATION), []).append(mint)
+    found: list[Candidate] = []
+    for source, mints in by_source.items():
+        found += await enrich(mints, source)
     for c in found:  # in the window: hand over once, the cooldown takes it from here
         PENDING.pop(c.mint, None)
+        PENDING_SOURCE.pop(c.mint, None)
     return found
