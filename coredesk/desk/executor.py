@@ -1,0 +1,81 @@
+"""Executor: places the trade. Paper mode (default) records a fill at the last
+price plus estimated costs; nothing is signed or sent. Live mode needs
+LIVE_TRADING=true, SOLANA_PRIVATE_KEY and JUPITER_API_KEY; it swaps through
+Jupiter and signs locally in wallet.py. No custodial bot or third-party
+wallet ever holds the key."""
+from __future__ import annotations
+
+from . import costs, db, jupiter
+from .candidate import Candidate
+from .config import CONFIG
+from .guard import LAMPORTS_PER_SOL, position_size_lamports
+
+
+class ExecutionRejected(Exception):
+    pass
+
+
+async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int | None = None) -> dict:
+    size_lamports = position_size_lamports()
+    size_sol = size_lamports / LAMPORTS_PER_SOL
+
+    if not CONFIG.live_trading:
+        slip = costs.slippage_pct(round_trip_loss_pct)
+        entry_costs = costs.buy_costs_sol(size_sol, slip)
+        db.log_order(c.mint, "buy", "paper", size_sol, c.price_usd, CONFIG.slippage_bps, None, "simulated",
+                     {"estimated_costs_sol": entry_costs, "slippage_pct_per_side": slip})
+        db.open_position(c.mint, c.symbol, c.price_usd or 0.0, size_sol, entry_costs_sol=entry_costs,
+                         mode="paper", slippage_pct=slip, agree=agree)
+        return {"status": "simulated", "price_usd": c.price_usd, "size_sol": size_sol, "costs_sol": entry_costs}
+
+    missing = CONFIG.require_live_prerequisites()
+    if missing:
+        db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"missing": missing})
+        raise ExecutionRejected(f"live prerequisites missing: {missing}")
+
+    from . import wallet  # lazy: paper mode never touches the signing path
+
+    order = await jupiter.get_order(jupiter.SOL_MINT, c.mint, size_lamports, wallet.public_key(),
+                                    CONFIG.slippage_bps)
+    impact = abs(float(order.get("priceImpactPct") or 0)) * 100
+    if impact > CONFIG.max_price_impact_pct:
+        db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"price_impact_pct": impact})
+        raise ExecutionRejected(f"price impact {impact:.2f}% above cap")
+    signed = jupiter.encode_signed_tx(wallet.sign_versioned_tx(jupiter.decode_unsigned_tx(order)))
+    result = await jupiter.execute_signed(signed, order["requestId"])
+    status, sig = result.get("status", "unknown"), result.get("signature")
+    db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, sig, status, result)
+    if status in ("Success", "filled"):
+        db.open_position(c.mint, c.symbol, c.price_usd or 0.0, size_sol, mode="live", agree=agree)
+        return {"status": "filled", "price_usd": c.price_usd, "size_sol": size_sol, "tx_sig": sig}
+    raise ExecutionRejected(f"live execute returned status={status}")
+
+
+async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str) -> dict:
+    if not CONFIG.live_trading:
+        db.log_order(mint, "sell", "paper", size_sol, price_usd, CONFIG.slippage_bps, None, "simulated",
+                     {"reason": reason})
+        return {"status": "simulated", "price_usd": price_usd}
+
+    missing = CONFIG.require_live_prerequisites()
+    if missing:
+        db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"missing": missing, "reason": reason})
+        return {"status": "rejected", "price_usd": price_usd}
+
+    from . import rpc, wallet
+
+    taker = wallet.public_key()
+    amount = await rpc.get_token_balance_raw(taker, mint)
+    if amount <= 0:
+        db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
+                     {"reason": reason, "error": "no token balance"})
+        return {"status": "rejected", "price_usd": price_usd}
+    order = await jupiter.get_order(mint, jupiter.SOL_MINT, amount, taker, CONFIG.slippage_bps)
+    signed = jupiter.encode_signed_tx(wallet.sign_versioned_tx(jupiter.decode_unsigned_tx(order)))
+    result = await jupiter.execute_signed(signed, order["requestId"])
+    db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, result.get("signature"),
+                 result.get("status", "unknown"), {**result, "reason": reason})
+    return {"status": result.get("status", "unknown"), "price_usd": price_usd, "tx_sig": result.get("signature")}

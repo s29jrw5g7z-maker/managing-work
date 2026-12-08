@@ -1,0 +1,4 @@
+# Wallets the COPY agent follows: one Solana address per line.
+# COPY votes yes when one of these wallets already holds the coin.
+# Only add wallets you chose yourself (for example from a trader you watched
+# on GMGN or Birdeye). Up to 10 are checked per coin, via your RPC.

@@ -1,0 +1,114 @@
+import asyncio
+import dataclasses
+
+import pytest
+
+from conftest import SUPPLY, report, rows
+from desk import guard
+
+
+def run(c):
+    return asyncio.run(guard.run(c))
+
+
+def test_good_coin_passes_with_steps(fakes, good):
+    ev, steps, why = run(good)
+    assert why is None
+    assert ev["dev_pct"] == 0 and ev["bundle_pct"] == 0
+    assert ev["round_trip_loss_pct"] == pytest.approx(2.5)
+    assert steps[0] == "Gevonden" and any(s.startswith("Rug check: dev") for s in steps)
+    assert rows("SELECT outcome FROM decisions WHERE stage='guard'") == [("pass",)]
+
+
+@pytest.mark.parametrize("change, rule", [
+    ({"liquidity_usd": 10_000}, "min_liquidity"),
+    ({"volume_h24_usd": None}, "min_volume_h24"),
+    ({"buys_h24": 50, "sells_h24": 50}, "min_trades_h24"),
+    ({"market_cap_usd": 20_000_000}, "mcap_liquidity_ratio"),
+])
+def test_market_rules(fakes, good, change, rule):
+    ev, _, why = run(dataclasses.replace(good, **change))
+    assert ev is None and why.startswith(rule)
+
+
+@pytest.mark.parametrize("state_change, rule", [
+    ({"auth": {"mint_authority": "X"}}, "mint_authority_live"),
+    ({"auth": {"freeze_authority": "X"}}, "freeze_authority_live"),
+    ({"auth": {"extensions": ["metadataPointer", "transferHook"]}}, "token2022_extension"),
+    ({"auth": {"program": "Other"}}, "unknown_token_program"),
+    ({"report": report(rugged=True)}, "rugged"),
+    ({"report": report(markets=[])}, "lp_lock_unknown"),
+    ({"report": report(markets=[{"pubkey": "POOL1", "lp": {"lpLockedPct": 10}}])}, "lp_not_locked"),
+    ({"report": report(creator=None)}, "creator_unknown"),
+    ({"dev_balance": SUPPLY * 5 // 100}, "dev_holder_pct"),
+    ({"holders": [{"address": "A", "owner": "W", "amount": str(SUPPLY // 5)}]}, "single_holder"),
+    ({"report": RuntimeError("429")}, "rugcheck_unavailable"),
+    ({"quotes": [{"outAmount": "0", "routePlan": []}, {}]}, "no_buy_route"),
+    ({"quotes": [{"outAmount": "5", "routePlan": [{}]}, {"outAmount": "70000000", "routePlan": [{}]}]},
+     "round_trip_loss"),
+])
+def test_kill_rules_reject(fakes, good, state_change, rule):
+    fakes.update(state_change)
+    ev, steps, why = run(good)
+    assert ev is None and why.startswith(rule), why
+
+
+def test_bundles_over_cap_reject(fakes, good):
+    fakes["report"] = report(graphInsidersDetected=30, insiderNetworks=[
+        {"id": "a", "currentHolding": SUPPLY * 10 // 100}, {"id": "b", "currentHolding": SUPPLY * 6 // 100}])
+    ev, _, why = run(good)
+    assert ev is None and why.startswith("bundles:")
+
+
+def test_bundles_under_cap_pass(fakes, good):
+    fakes["report"] = report(graphInsidersDetected=5, insiderNetworks=[{"id": "a", "currentHolding": SUPPLY // 100}])
+    ev, _, why = run(good)
+    assert why is None and ev["bundle_pct"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("rep", [
+    {k: v for k, v in report().items() if k != "graphInsidersDetected"},   # field missing
+    report(graphInsidersDetected=3, insiderNetworks=None),                 # detected but not listed
+    report(graphInsidersDetected=3, insiderNetworks=[{"id": "a"}]),         # no holding
+])
+def test_unknown_bundles_fail_closed(fakes, good, rep):
+    fakes["report"] = rep
+    ev, _, why = run(good)
+    assert ev is None and why.startswith("bundles_unknown")
+
+
+def test_rpc_error_fails_closed_with_reason(fakes, good):
+    fakes["rpc_error"] = TimeoutError()
+    ev, _, why = run(good)
+    assert ev is None and why == "error: TimeoutError"
+    assert rows("SELECT outcome, reason FROM decisions") == [("error", "TimeoutError")]
+
+
+def test_pool_vault_excluded_from_holders(fakes, good):
+    fakes["holders"] = [{"address": "V", "owner": "POOL1", "amount": str(SUPPLY // 2)}] + [
+        {"address": f"A{i}", "owner": f"H{i}", "amount": str(SUPPLY // 100)} for i in range(10)]
+    ev, _, why = run(good)
+    assert why is None and ev["largest_holder_pct"] == pytest.approx(1.0)
+
+
+def test_rpc_errors_never_contain_the_rpc_url(monkeypatch):
+    import dataclasses as dc
+
+    import httpx
+
+    from desk import rpc
+
+    secret_url = "https://mainnet.helius-rpc.com/?api-key=SECRETKEY"
+    monkeypatch.setattr(rpc, "CONFIG", dc.replace(rpc.CONFIG, solana_rpc_url=secret_url))
+
+    def handler(request):
+        return httpx.Response(429, text="slow down")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await rpc._rpc(client, "getAccountInfo", [])
+
+    with pytest.raises(rpc.RPCError) as info:
+        asyncio.run(go())
+    assert str(info.value) == "RPC getAccountInfo: HTTP 429"
+    assert "SECRET" not in str(info.value) and info.value.__cause__ is None

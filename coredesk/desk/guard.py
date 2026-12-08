@@ -1,0 +1,199 @@
+"""Guard: the hard kill rules. Runs before any agent votes, and every rule
+fails closed: an API error, a 429 or a missing field means reject. RPC is the
+ground truth for authorities, holders and the dev balance; RugCheck adds the
+rugged flag, LP lock, creator and insider (bundle) networks.
+
+Returns evidence plus a list of steps the dashboard shows on the coin card
+("Gevonden -> Rug check -> ...")."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+
+from . import db, jupiter, rpc
+from .candidate import Candidate
+from .config import CONFIG
+from .sources import rugcheck
+
+logger = logging.getLogger("desk.guard")
+
+LAMPORTS_PER_SOL = 1_000_000_000
+TOKEN_PROGRAMS = {
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",  # SPL Token
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",  # Token-2022
+}
+SAFE_TOKEN2022_EXTENSIONS = {
+    "metadataPointer", "tokenMetadata", "groupPointer", "groupMemberPointer", "tokenGroup", "tokenGroupMember",
+}
+
+
+class Reject(Exception):
+    def __init__(self, rule: str, detail: str):
+        super().__init__(f"{rule}: {detail}")
+        self.rule = rule
+        self.detail = detail
+
+
+def position_size_lamports() -> int:
+    return int(CONFIG.stack_size_sol * CONFIG.position_size_pct / 100.0 * LAMPORTS_PER_SOL)
+
+
+def _read_list(path: str) -> set[str]:
+    p = Path(path)
+    if not p.exists():
+        return set()
+    return {ln.split("#", 1)[0].strip() for ln in p.read_text().splitlines()} - {""}
+
+
+def load_denylist() -> set[str]:
+    return _read_list(CONFIG.denylist_path)
+
+
+async def round_trip_loss_pct(mint: str) -> float:
+    """Quote a buy of our position size and a sell of what it returns."""
+    size = position_size_lamports()
+    try:
+        buy = await jupiter.get_quote(jupiter.SOL_MINT, mint, size)
+        tokens = int(buy.get("outAmount") or 0)
+        if tokens <= 0 or not buy.get("routePlan"):
+            raise Reject("no_buy_route", "Jupiter returned no route")
+        await asyncio.sleep(1.1 if CONFIG.jupiter_api_key else 2.1)  # keyless Jupiter: ~0.5 req/s
+        sell = await jupiter.get_quote(mint, jupiter.SOL_MINT, tokens)
+        sol_back = int(sell.get("outAmount") or 0)
+    except Reject:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise Reject("no_sell_route", f"{type(exc).__name__}: {exc}".splitlines()[0][:200]) from exc
+    if sol_back <= 0 or not sell.get("routePlan"):
+        raise Reject("no_sell_route", "Jupiter returned no route back to SOL")
+    loss = (1 - sol_back / size) * 100
+    if loss > 2 * CONFIG.max_price_impact_pct:
+        raise Reject("round_trip_loss", f"buy+sell loses {loss:.1f}%")
+    return loss
+
+
+def bundle_pct(report: dict, supply: float) -> float:
+    """Share of supply held by RugCheck's insider networks (wallets funded or
+    linked together). A missing field means we cannot tell, so reject."""
+    if "graphInsidersDetected" not in report:
+        raise Reject("bundles_unknown", "RugCheck report has no insider graph")
+    networks = report.get("insiderNetworks")
+    if not networks:
+        if report.get("graphInsidersDetected"):
+            raise Reject("bundles_unknown", "insiders detected but no networks listed")
+        return 0.0
+    held = 0.0
+    for n in networks:
+        if n.get("currentHolding") is None:
+            raise Reject("bundles_unknown", f"network {n.get('id')} has no currentHolding")
+        held += float(n["currentHolding"])
+    return held / supply * 100 if supply else 100.0
+
+
+async def check(c: Candidate, steps: list[str]) -> dict:
+    ev: dict = {}
+
+    # 1. Market numbers already fetched by discovery.
+    if c.liquidity_usd is None or c.liquidity_usd < CONFIG.min_liquidity_usd:
+        raise Reject("min_liquidity", f"liquidity ${c.liquidity_usd}")
+    if c.volume_h24_usd is None or c.volume_h24_usd < CONFIG.min_volume_h24_usd:
+        raise Reject("min_volume_h24", f"24h volume ${c.volume_h24_usd}")
+    if c.trades_h24 is None or c.trades_h24 < CONFIG.min_trades_h24:
+        raise Reject("min_trades_h24", f"24h trades {c.trades_h24}")
+    if c.market_cap_usd and c.liquidity_usd:
+        ratio = c.market_cap_usd / c.liquidity_usd
+        if ratio > CONFIG.max_mcap_liquidity_ratio:
+            raise Reject("mcap_liquidity_ratio", f"ratio {ratio:.0f}")
+        ev["mcap_liquidity_ratio"] = ratio
+    ev.update(liquidity_usd=c.liquidity_usd, volume_h24_usd=c.volume_h24_usd, trades_h24=c.trades_h24)
+    steps.append(f"Markt ok: liq ${c.liquidity_usd:,.0f}, {c.trades_h24} trades/24u")
+
+    # 2. Mint: authorities revoked, known token program, harmless extensions only.
+    auth = await rpc.get_mint_authorities(c.mint)
+    if auth["mint_authority"] is not None:
+        raise Reject("mint_authority_live", str(auth["mint_authority"]))
+    if auth["freeze_authority"] is not None:
+        raise Reject("freeze_authority_live", str(auth["freeze_authority"]))
+    if auth.get("program") not in TOKEN_PROGRAMS:
+        raise Reject("unknown_token_program", str(auth.get("program")))
+    unsafe = [e for e in auth.get("extensions") or [] if e not in SAFE_TOKEN2022_EXTENSIONS]
+    if unsafe:
+        raise Reject("token2022_extension", ",".join(str(e) for e in unsafe))
+    if not auth.get("supply"):
+        raise Reject("supply_unknown", "mint has no supply")
+    supply = float(auth["supply"])
+    steps.append("Mint en freeze uit")
+
+    # 3. RugCheck: rugged flag and LP lock of the pool we would trade on.
+    try:
+        report = await rugcheck.get_report(c.mint)
+    except Exception as exc:  # noqa: BLE001
+        raise Reject("rugcheck_unavailable", f"{type(exc).__name__}: {exc}".splitlines()[0][:200]) from exc
+    if report.get("rugged"):
+        raise Reject("rugged", "RugCheck marks this token as rugged")
+    markets = report.get("markets") or []
+    pool = next((m for m in markets if m.get("pubkey") == c.pool_address), None)
+    lp_locked = ((pool or {}).get("lp") or {}).get("lpLockedPct")
+    if lp_locked is None:
+        raise Reject("lp_lock_unknown", f"pool {c.pool_address} not in RugCheck markets")
+    if lp_locked < CONFIG.min_lp_locked_pct:
+        raise Reject("lp_not_locked", f"LP {lp_locked:.0f}% locked")
+    ev["lp_locked_pct"] = lp_locked
+    ev["rugcheck_score"] = report.get("score")
+
+    # 4. Holders (every pool and its vaults excluded by owner).
+    exclude = {m["pubkey"] for m in markets if m.get("pubkey")}
+    if c.pool_address:
+        exclude.add(c.pool_address)
+    holders = await rpc.get_largest_holders(c.mint, exclude_owners=exclude)
+    largest = float(holders[0]["amount"]) / supply * 100 if holders else 0.0
+    top10 = sum(float(h["amount"]) for h in holders[:10]) / supply * 100 if holders else 0.0
+    if largest > CONFIG.max_single_holder_pct:
+        raise Reject("single_holder", f"largest holder {largest:.1f}%")
+    if top10 > CONFIG.max_top10_holder_pct:
+        raise Reject("top10_holders", f"top-10 {top10:.1f}%")
+    if c.age_seconds is not None and c.age_seconds < 3600 and len(holders) >= 10:
+        amounts = sorted((float(h["amount"]) for h in holders[:20]), reverse=True)
+        if amounts[0] > 0 and (amounts[0] - amounts[-1]) / amounts[0] < 0.15:
+            raise Reject("creator_split", "top-20 balances nearly equal on a <1h-old token")
+    ev.update(largest_holder_pct=largest, top10_pct=top10, holder_count=len(holders))
+
+    # 5. Dev and bundles.
+    creator = report.get("creator")
+    if not creator:
+        raise Reject("creator_unknown", "RugCheck report has no creator")
+    if creator in load_denylist():
+        raise Reject("known_rug_deployer", creator)
+    dev = (await rpc.get_token_balance_raw(creator, c.mint)) / supply * 100
+    if dev > CONFIG.max_dev_holder_pct:
+        raise Reject("dev_holder_pct", f"dev holds {dev:.1f}%")
+    bundles = bundle_pct(report, supply)
+    if bundles > CONFIG.max_bundle_pct:
+        raise Reject("bundles", f"bundled wallets hold {bundles:.1f}%")
+    ev.update(creator=creator, dev_pct=dev, bundle_pct=bundles,
+              insider_networks=len(report.get("insiderNetworks") or []))
+    steps.append(f"Rug check: dev {dev:.1f}%, bundles {bundles:.1f}%, top-10 {top10:.0f}%, LP {lp_locked:.0f}% lock")
+
+    # 6. Can we get out again?
+    ev["round_trip_loss_pct"] = await round_trip_loss_pct(c.mint)
+    steps.append(f"Verkoopbaar: heen en terug {ev['round_trip_loss_pct']:.1f}% kosten")
+    return ev
+
+
+async def run(c: Candidate) -> tuple[dict | None, list[str], str | None]:
+    """(evidence, steps, reject_reason). Evidence is None on any rejection;
+    every outcome is logged."""
+    steps = ["Gevonden"]
+    try:
+        ev = await check(c, steps)
+    except Reject as exc:
+        db.log_decision(c.mint, "guard", "reject", reason=exc.rule, detail={"detail": exc.detail})
+        return None, steps, f"{exc.rule}: {exc.detail}"
+    except Exception as exc:  # noqa: BLE001  fail closed
+        reason = f"{type(exc).__name__}: {exc}".splitlines()[0].rstrip(": ")[:200]
+        logger.warning("guard error on %s, rejecting: %s", c.mint, reason)
+        db.log_decision(c.mint, "guard", "error", reason=reason)
+        return None, steps, f"error: {reason}"
+    db.log_decision(c.mint, "guard", "pass", detail=ev)
+    return ev, steps, None

@@ -1,0 +1,119 @@
+"""The eight agents from the videos: FEED, RANK, SURGE, ALPHA, COPY, HOLD,
+WHALE, DEV. Each one looks at the same frozen data and votes yes, no or
+abstain with a short note. An agent without a real data source abstains; it
+never invents a yes. The core (core.py) counts the votes."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from . import rpc, scout
+from .candidate import Candidate
+from .config import CONFIG
+
+logger = logging.getLogger("desk.agents")
+
+AGENTS = ["FEED", "RANK", "SURGE", "ALPHA", "COPY", "HOLD", "WHALE", "DEV"]
+ROLES = {
+    "FEED": "nieuwe pairs, koopdruk",
+    "RANK": "trending rang",
+    "SURGE": "volume-piek 5 min",
+    "ALPHA": "top traders erin",
+    "COPY": "wallets die jij volgt",
+    "HOLD": "verdeling holders",
+    "WHALE": "grote kopers",
+    "DEV": "dev en bundles",
+}
+
+
+def vote(agent: str, v: str, note: str) -> dict:
+    return {"agent": agent, "vote": v, "note": note}
+
+
+def feed(c: Candidate) -> dict:
+    age_h = (c.age_seconds or 0) / 3600
+    buys, sells = c.buys_h1, c.sells_h1
+    if buys is None or sells is None:
+        return vote("FEED", "abstain", f"{age_h:.1f}u oud, geen 1u-trades")
+    if sells and buys < 0.5 * sells:
+        return vote("FEED", "no", f"{age_h:.1f}u oud, {buys} kopen / {sells} verkopen")
+    if buys >= 1.2 * sells and buys > 0:
+        return vote("FEED", "yes", f"{age_h:.1f}u oud, {buys} kopen / {sells} verkopen")
+    return vote("FEED", "abstain", f"{age_h:.1f}u oud, {buys}/{sells}")
+
+
+def rank(c: Candidate) -> dict:
+    r = scout.TRENDING_RANK.get(c.mint)
+    if r is not None and r <= CONFIG.trend_top_n:
+        return vote("RANK", "yes", f"trending #{r}")
+    return vote("RANK", "abstain", "niet in trending" if r is None else f"trending #{r}")
+
+
+def surge(c: Candidate) -> dict:
+    m5, h1 = c.volume_m5_usd, c.volume_h1_usd
+    if m5 is None or not h1:
+        return vote("SURGE", "abstain", "geen 5m/1u volume")
+    x = m5 / (h1 / 12)
+    if x >= CONFIG.volume_spike_x:
+        return vote("SURGE", "yes", f"vol {x:.1f}x / 5m")
+    if x < CONFIG.volume_fade_x:
+        return vote("SURGE", "no", f"vol zakt {x:.1f}x / 5m")
+    return vote("SURGE", "abstain", f"vol {x:.1f}x / 5m")
+
+
+def alpha(_: Candidate) -> dict:
+    return vote("ALPHA", "abstain", "niet gekoppeld (GMGN/Birdeye key nodig)")
+
+
+def whale(_: Candidate) -> dict:
+    return vote("WHALE", "abstain", "niet gekoppeld (GMGN/Birdeye key nodig)")
+
+
+def load_copy_wallets() -> list[str]:
+    p = Path(CONFIG.copy_wallets_path)
+    if not p.exists():
+        return []
+    out = [ln.split("#", 1)[0].strip() for ln in p.read_text().splitlines()]
+    return [w for w in out if w]
+
+
+async def copy(c: Candidate) -> dict:
+    wallets = load_copy_wallets()
+    if not wallets:
+        return vote("COPY", "abstain", "geen wallets in config/copy_wallets.txt")
+    holding = 0
+    for w in wallets[:10]:
+        try:
+            if await rpc.get_token_balance_raw(w, c.mint) > 0:
+                holding += 1
+        except Exception as exc:  # noqa: BLE001  unknown is not a yes
+            logger.info("COPY: balance lookup failed for a wallet: %s", type(exc).__name__)
+            return vote("COPY", "abstain", "RPC fout bij wallet-check")
+    if holding:
+        return vote("COPY", "yes", f"{holding}/{min(len(wallets), 10)} gevolgde wallets erin")
+    return vote("COPY", "abstain", f"0/{min(len(wallets), 10)} gevolgde wallets")
+
+
+def hold(ev: dict) -> dict:
+    top10, largest = ev.get("top10_pct"), ev.get("largest_holder_pct")
+    if top10 is None or largest is None:
+        return vote("HOLD", "abstain", "geen holderdata")
+    note = f"top10 {top10:.0f}%, grootste {largest:.1f}%"
+    # The guard already rejected anything above the caps; HOLD only says yes when it is clearly spread.
+    if top10 <= CONFIG.max_top10_holder_pct * 0.6 and largest <= CONFIG.max_single_holder_pct * 0.5:
+        return vote("HOLD", "yes", note)
+    return vote("HOLD", "abstain", note)
+
+
+def dev(ev: dict) -> dict:
+    d, b = ev.get("dev_pct"), ev.get("bundle_pct")
+    if d is None or b is None:
+        return vote("DEV", "abstain", "geen dev/bundle data")
+    note = f"dev {d:.1f}%, bundles {b:.1f}%"
+    if d <= CONFIG.max_dev_holder_pct / 2 and b <= CONFIG.max_bundle_pct / 3:
+        return vote("DEV", "yes", note)
+    return vote("DEV", "abstain", note)
+
+
+async def run_all(c: Candidate, ev: dict) -> list[dict]:
+    return [feed(c), rank(c), surge(c), alpha(c), await copy(c), hold(ev), whale(c), dev(ev)]

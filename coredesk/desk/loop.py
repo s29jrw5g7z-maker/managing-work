@@ -1,0 +1,140 @@
+"""The night loop: discovery -> guard -> 8 agents -> core -> executor, with
+risk managing every open position on its own timer. Kill switches are
+checked before every buy; exits are never blocked by them."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+
+from . import agents, core, db, executor, guard, risk, scout
+from .candidate import Candidate
+from .config import CONFIG
+
+logger = logging.getLogger("desk.loop")
+
+
+def flatten_requested() -> bool:
+    return Path(CONFIG.flatten_flag_path).exists()
+
+
+def kill_switch() -> str | None:
+    """Reason no new buy may happen right now, or None."""
+    if len(db.open_positions()) >= CONFIG.max_open_positions:
+        return f"max {CONFIG.max_open_positions} open posities"
+    if db.buys_in_last_hour() >= CONFIG.max_trades_per_hour:
+        return f"max {CONFIG.max_trades_per_hour} buys per uur"
+    if db.net_pnl_today_sol() <= -CONFIG.daily_loss_limit_pct / 100 * CONFIG.stack_size_sol:
+        return f"daglimiet -{CONFIG.daily_loss_limit_pct:.0f}% geraakt"
+    return None
+
+
+def skip(mint: str) -> bool:
+    return db.has_open_position(mint) or db.recently_checked(mint, CONFIG.reject_cooldown_seconds)
+
+
+def _card(c: Candidate, steps: list[str], result: str, votes: list[dict] | None = None, **extra) -> None:
+    db.log_event("card", result, c.mint, c.symbol,
+                 {"steps": steps, "votes": votes or [], "mcap": c.market_cap_usd, "age_s": c.age_seconds, **extra})
+
+
+async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
+    """One coin through the whole desk. With dry_run nothing is bought."""
+    db.log_event("checking", f"Bezig met ${c.symbol}", c.mint, c.symbol, {"mcap": c.market_cap_usd})
+    ev, steps, why = await guard.run(c)
+    if ev is None:
+        steps.append(f"Afgewezen: {why}")
+        _card(c, steps, "reject")
+        return {"mint": c.mint, "symbol": c.symbol, "outcome": "reject", "why": why}
+
+    votes = await agents.run_all(c, ev)
+    db.log_votes(c.mint, c.symbol, votes)
+    decision = await core.decide(c, ev, votes)
+    steps.append(f"Agents: {decision['agree']}/{decision['of']} ja" + (f", nee: {', '.join(decision['no'])}"
+                                                                        if decision["no"] else ""))
+    if decision.get("claude"):
+        steps.append(decision["claude"])
+    if not decision["buy"]:
+        db.log_decision(c.mint, "core", "reject", reason=decision["why"], detail=decision)
+        steps.append(f"Geen koop: {decision['why']}")
+        _card(c, steps, "pass_no_buy", votes)
+        return {"mint": c.mint, "symbol": c.symbol, "outcome": "no_buy", "why": decision["why"], "votes": votes}
+
+    if dry_run:
+        steps.append("Zou kopen (scan-once koopt niet)")
+        _card(c, steps, "would_buy", votes)
+        return {"mint": c.mint, "symbol": c.symbol, "outcome": "would_buy", "votes": votes}
+
+    blocked = "al open" if db.has_open_position(c.mint) else kill_switch()
+    if blocked:
+        db.log_decision(c.mint, "executor", "reject", reason=blocked)
+        steps.append(f"Kill switch: {blocked}")
+        _card(c, steps, "blocked", votes)
+        db.log_event("kill", f"Koop ${c.symbol} geblokkeerd: {blocked}", c.mint, c.symbol)
+        return {"mint": c.mint, "symbol": c.symbol, "outcome": "blocked", "why": blocked}
+    try:
+        res = await executor.buy(c, ev.get("round_trip_loss_pct"), agree=decision["agree"])
+    except Exception as exc:  # noqa: BLE001  fail closed
+        reason = f"{type(exc).__name__}: {exc}"
+        db.log_decision(c.mint, "executor", "error", reason=reason)
+        steps.append(f"Koop mislukt: {reason}")
+        _card(c, steps, "error", votes)
+        return {"mint": c.mint, "symbol": c.symbol, "outcome": "error", "why": reason}
+    db.log_decision(c.mint, "executor", "pass", detail=res)
+    steps.append(f"Gekocht {res['size_sol']:.4f} SOL ({'papier' if res['status'] == 'simulated' else 'live'})")
+    _card(c, steps, "bought", votes)
+    db.log_event("buy", f"Gekocht ${c.symbol}: {decision['agree']}/{decision['of']} agents eens", c.mint, c.symbol,
+                 {"size_sol": res["size_sol"], "mcap": c.market_cap_usd, "status": res["status"]})
+    logger.info("BUY %s %s size=%.4f SOL (%s)", c.symbol, c.mint, res["size_sol"], res["status"])
+    return {"mint": c.mint, "symbol": c.symbol, "outcome": "bought", "votes": votes}
+
+
+async def scout_loop(queue: asyncio.Queue) -> None:
+    while True:
+        if not flatten_requested():
+            try:
+                found = await scout.poll_once() + await scout.drain_migrations(queue)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("scout pass failed: %s", exc)
+                found = []
+            fresh = [c for c in found if not skip(c.mint)]
+            if fresh:
+                db.log_event("found", f"{len(fresh)} nieuwe coins in het venster", data={"n": len(fresh)})
+            for c in fresh:
+                try:
+                    await evaluate(c)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("evaluate failed on %s: %s", c.mint, exc)
+                    db.log_decision(c.mint, "loop", "error", reason=f"{type(exc).__name__}: {exc}")
+        await asyncio.sleep(CONFIG.scout_poll_seconds)
+
+
+async def risk_loop() -> None:
+    while True:
+        try:
+            if flatten_requested():
+                closed = await risk.flatten_all()
+                Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)
+                db.log_event("kill", f"FLATTEN: {len(closed)} positie(s) verkocht")
+            else:
+                for a in await risk.check_all():
+                    logger.info("EXIT %s %s pnl=%.1f%%", a["symbol"], a["reason"], a["pnl_pct"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("risk pass failed: %s", exc)
+        await asyncio.sleep(CONFIG.risk_poll_seconds)
+
+
+async def migration_loop(queue: asyncio.Queue) -> None:
+    from .sources import pumpportal
+
+    async for event in pumpportal.stream_migrations():
+        await queue.put(event)
+
+
+async def run_forever() -> None:
+    db.init_db()
+    mode = "LIVE" if CONFIG.live_trading else "papier"
+    db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
+    logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
+    queue: asyncio.Queue = asyncio.Queue()
+    await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue))

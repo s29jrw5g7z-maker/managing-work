@@ -1,0 +1,77 @@
+"""Core Desk: a clean 8-agent Solana memecoin desk. Paper mode by default.
+
+    python main.py scan-once        # one pass through guard, agents and core, no orders
+    python main.py run --dashboard  # the bot plus the dashboard (http://127.0.0.1:8788)
+    python main.py dashboard        # dashboard only
+    python main.py flatten          # the running bot sells every open position
+    python main.py report           # night report after estimated costs + go-live bar
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+from pathlib import Path
+
+from desk import db
+from desk.config import CONFIG
+
+
+async def scan_once() -> None:
+    from desk import loop, scout
+
+    db.init_db()
+    found = await scout.poll_once()
+    print(f"{len(found)} coins in het venster (leeftijd en market cap)")
+    for c in found:
+        r = await loop.evaluate(c, dry_run=True)
+        line = f"  ${c.symbol:<10} {r['outcome']:<10} {r.get('why') or ''}"
+        if r.get("votes"):
+            line += "  " + " ".join(f"{v['agent']}={v['vote']}" for v in r["votes"])
+        print(line)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    p = argparse.ArgumentParser(description="Core Desk")
+    p.add_argument("command", choices=["run", "scan-once", "flatten", "dashboard", "report"])
+    p.add_argument("--dashboard", action="store_true", help="with run: also serve the dashboard")
+    p.add_argument("--yes", action="store_true", help="with run: skip the live confirmation (hosts without keyboard)")
+    a = p.parse_args()
+
+    if a.command == "run":
+        print(f"live_trading={CONFIG.live_trading} stack={CONFIG.stack_size_sol} SOL "
+              f"positie={CONFIG.position_size_pct}%")
+        if CONFIG.live_trading:
+            missing = CONFIG.require_live_prerequisites()
+            if missing:
+                raise SystemExit(f"LIVE_TRADING=true maar dit ontbreekt: {missing}")
+            if not a.yes and input("LIVE: echte transacties met echt geld. Typ 'yes': ").strip().lower() != "yes":
+                raise SystemExit("gestopt")
+        if a.dashboard:
+            import threading
+
+            from desk import dashboard
+
+            threading.Thread(target=dashboard.serve, daemon=True).start()
+        from desk import loop
+
+        asyncio.run(loop.run_forever())
+    elif a.command == "dashboard":
+        from desk import dashboard
+
+        dashboard.serve()
+    elif a.command == "scan-once":
+        asyncio.run(scan_once())
+    elif a.command == "flatten":
+        Path(CONFIG.flatten_flag_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(CONFIG.flatten_flag_path).touch()
+        print("Flatten-vlag gezet; de draaiende bot verkoopt alles binnen een risk-cyclus.")
+    elif a.command == "report":
+        from desk import report
+
+        print(report.format_text(report.build("live" if CONFIG.live_trading else "paper")))
+
+
+if __name__ == "__main__":
+    main()
