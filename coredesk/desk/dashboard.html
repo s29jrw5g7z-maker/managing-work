@@ -145,6 +145,7 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
     <div class="row"><span class="lab">Saldo desk</span><div class="sp"></div><span class="mult" id="mult">1.00x</span></div>
     <div class="bal mono" id="bal">0.000</div>
     <div class="sub" id="balsub">start 0 SOL · na geschatte kosten</div>
+    <div class="sub" id="walsub" hidden></div>
     <div class="chart"><svg id="chart" viewBox="0 0 400 110" preserveAspectRatio="none"></svg></div>
   </div>
   <div class="stats">
@@ -312,6 +313,12 @@ function render(st){
   b.appendChild(el("small",null,f+" SOL"));
   const m=$("mult"); m.textContent=Number(st.multiple).toFixed(2)+"x"; m.className="mult"+(st.multiple<1?" neg":"");
   $("balsub").textContent=`start ${st.stack} SOL · ${sol(st.balance-st.stack)} SOL · ${st.wins}W/${st.losses}L · na geschatte kosten`;
+  const w=st.wallet||{}, ws=$("walsub");
+  ws.hidden=!w.enabled;
+  if(w.enabled){
+    ws.textContent = w.sol==null ? "Wallet: saldo nog niet opgehaald" :
+      `Wallet ${w.address||""}: ${Number(w.sol).toFixed(4)} SOL${w.ok?"":" (verouderd)"} · verschil met desk ${sol(w.drift_sol)} SOL (fees, rent, reserve ${w.reserve_sol})`;
+  }
   chart(st.curve);
   $("s-scan").textContent=st.scanned; $("s-sig").textContent=st.signals; $("s-tr").textContent=st.trades; $("s-wl").textContent=st.wins+"/"+st.losses;
   const k=$("kill"); if(st.kill && !st.paused){ k.style.display="block"; k.textContent="Kill switch actief: "+st.kill+" — geen nieuwe buys, exits lopen door."; } else k.style.display="none";

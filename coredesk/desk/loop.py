@@ -8,7 +8,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import agents, alerts, core, db, executor, guard, risk, scout
+from . import agents, alerts, core, db, executor, guard, risk, scout, walletbal
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -160,6 +160,25 @@ async def risk_loop() -> None:
         await asyncio.sleep(CONFIG.risk_poll_seconds)
 
 
+HEARTBEAT_SECONDS = 3600
+
+
+def heartbeat_text() -> str:
+    """One line for the hourly "still alive" push. Counts only: notifications
+    never carry wallet data or amounts."""
+    mode = "LIVE" if CONFIG.live_trading else "papier"
+    return (f"Core Desk leeft nog ({mode}): {len(db.open_positions())} open, "
+            f"{db.buys_in_last_hour()} buys laatste uur" + (", gepauzeerd" if paused() else ""))
+
+
+async def heartbeat_loop() -> None:
+    if not CONFIG.ntfy_topic:
+        return
+    while True:
+        await asyncio.sleep(HEARTBEAT_SECONDS)
+        alerts.notify(heartbeat_text(), key="heartbeat", every_seconds=HEARTBEAT_SECONDS - 60)
+
+
 async def migration_loop(queue: asyncio.Queue) -> None:
     from .sources import pumpportal
 
@@ -173,4 +192,5 @@ async def run_forever() -> None:
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()
-    await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue))
+    await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue), walletbal.wallet_loop(),
+                         heartbeat_loop())
