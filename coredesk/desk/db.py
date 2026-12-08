@@ -234,6 +234,13 @@ def net_pnl_today_sol() -> float:
         return row[0] if row else 0.0
 
 
+def net_pnl_total_sol() -> float:
+    """Realized result of all exits in SOL (same basis as net_pnl_today_sol)."""
+    with connect() as conn:
+        row = conn.execute("SELECT COALESCE(SUM(COALESCE(net_pnl_sol, gross_pnl_sol)), 0) FROM exits").fetchone()
+        return row[0] if row else 0.0
+
+
 def log_shadow(mint: str, symbol: str, reason: str, price_usd: float | None, window_s: float = 7200) -> None:
     """Remember a rejected coin's price so its later move can be measured.
     One row per mint per window."""

@@ -112,3 +112,19 @@ def test_rpc_errors_never_contain_the_rpc_url(monkeypatch):
         asyncio.run(go())
     assert str(info.value) == "RPC getAccountInfo: HTTP 429"
     assert "SECRET" not in str(info.value) and info.value.__cause__ is None
+
+
+def test_compound_grows_with_profit_only(monkeypatch):
+    import dataclasses
+    from desk import guard, db
+    from desk.config import CONFIG
+    base = dataclasses.replace(CONFIG, stack_size_sol=0.5, position_size_pct=16.0,
+                               compound=True, compound_max_multiple=3.0)
+    monkeypatch.setattr(guard, "CONFIG", base)
+    for pnl, want in [(-0.2, 0.5), (0.0, 0.5), (0.25, 0.75), (5.0, 1.5)]:
+        monkeypatch.setattr(db, "net_pnl_total_sol", lambda p=pnl: p)
+        assert abs(guard.effective_stack_sol() - want) < 1e-9
+    off = dataclasses.replace(base, compound=False)
+    monkeypatch.setattr(guard, "CONFIG", off)
+    monkeypatch.setattr(db, "net_pnl_total_sol", lambda: 5.0)
+    assert guard.effective_stack_sol() == 0.5
