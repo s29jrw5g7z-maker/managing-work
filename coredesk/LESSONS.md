@@ -1,0 +1,27 @@
+# Core Desk: lessons (read this before changing the bot)
+
+What went right and wrong while running coredesk live on Railway. Add a dated line when something new is learned. Facts only; no keys, no URLs with keys.
+
+## Went wrong, and the fix
+- **RPC URL without a scheme** crashed every check (UnsupportedProtocol). `normalize_rpc_url` in `desk/config.py` now accepts a bare Helius key, `api-key=...`, quotes or a missing `https://`.
+- **Restarts emptied the waiting list.** Each deploy or variable change restarts the container. New pools never reached 15 minutes of age, so nothing matured. The list is now saved to the volume (`pending.json`) and restored at start.
+- **GeckoTerminal 429s on Railway's shared IP.** The old retries waited up to 21 seconds inside the scout pass and stalled every other source. Now a 429 pauses GeckoTerminal for 60 seconds, doubling up to 5 minutes. DexScreener lists (profiles, latest boosts, top boosts) feed the scout meanwhile.
+- **"Fout bij controle" (RPC 429) meant a 15-minute ban** on a coin that might have been fine. RPC and RugCheck now retry a 429 twice. A failed check comes back after 30 seconds and still fails closed.
+- **Near-misses were dropped.** Coins just short on liquidity or volume, and coins that passed every safety check but got no agent majority, were never looked at again. Now they are rechecked: soft rejects after 5 minutes, no-buys after 90 seconds, for at most 2 hours. Every recheck runs the full guard.
+- **The burner wallet was also used by hand** (0.1 SOL Jupiter trades). That muddies the desk balance against the wallet. Use a separate wallet for manual trades.
+- **Two Claude sessions push to the same branch.** Always `git fetch` and merge before pushing, run the tests, then pin Railway to the merged commit.
+
+## Went right
+- **The filters reject for real reasons.** Checked by hand on 2026-12-08:
+  - "LP niet vast" coins such as $Poppy and $QTC had 100% of the pool's LP held by the creator, who can pull it at any time.
+  - "Te weinig liquiditeit" coins sat just under the floor ($37.9k and $39.1k against $40k).
+- **Fail-closed held.** No buy happened on missing data.
+
+## Settings changed with the user's go-ahead
+- 2026-12-08: `MIN_LIQUIDITY_USD` 40000 → 25000 on Railway, after the user asked to "fix it as discussed" (more coins pass; small pools crash more often).
+- 2026-12-08: `NTFY_TOPIC` emptied, because the user wants alerts in the Core Desk dashboard, not ntfy. The dashboard shows a large card for every buy or sell, and "Eerste transactie!" for the first.
+
+## How the bots learn
+- **What `shadow.py` measures.** It records the price of every rejected or not-bought coin and reads it again about 2 hours later.
+- **`learn.py` scores each agent:** how often its yes was followed by a rise, or its no by a fall or a vanished coin. The dashboard shows this under "Wat de agents leren".
+- **The scores are information only.** They never change a vote, a filter or the core rule by themselves. Change a threshold only with the user's go-ahead, and only after at least about 20 measured coins for that agent.

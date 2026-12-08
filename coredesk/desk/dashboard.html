@@ -194,6 +194,8 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 
   <h3>Afgewezen: wat deden ze daarna? <span class="sp"></span><span class="sub">na ±2 uur, 7 dagen</span></h3>
   <div class="glass reasons" id="missed"></div>
+  <h3>Wat de agents leren <span class="sp"></span><span class="sub">ja/nee vs koers na ±2 uur</span></h3>
+  <div class="glass log" id="learn"></div>
   <div class="sub" style="padding:4px 16px 0">Alleen ter info: de filters veranderen hier niet door. Kleine aantallen zeggen weinig.</div>
 
   <h3>Bediening</h3>
@@ -449,6 +451,14 @@ function render(st){
   const rmax=Math.max(1,...rl.map(x=>x.n));
   rl.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason)); rt.appendChild(el("span","mono sub",x.n+"×"));
     r0.appendChild(rt); const tr=el("div","tr"), f=el("i"); f.style.width=Math.max(3,x.n/rmax*100)+"%"; tr.appendChild(f); r0.appendChild(tr); rsn.appendChild(r0); });
+  const lb=$("learn"); clear(lb); const ll=st.learn||[];
+  if(!ll.length){ const r=el("div","lr"); r.appendChild(el("div","tx","Nog geen gemeten munten: een agent krijgt een score zodra een munt waar hij over stemde 2 uur later is nagemeten.")); lb.appendChild(r); }
+  ll.forEach(a=>{ const r=el("div","lr "+(a.few?"info":(a.right_pct>=60?"good":(a.right_pct<45?"bad":"mid"))));
+    r.appendChild(el("div","ic",a.agent));
+    const tx=el("div","tx"); const pc=v=>v==null?"–":(v>0?"+":"")+v+"%";
+    tx.appendChild(el("b",null,`${a.right_pct}% terecht · ${a.n} gemeten`+(a.few?" (te weinig om op te bouwen)":"")));
+    tx.appendChild(el("span",null,`ja ${a.yes_n}× → gem. ${pc(a.yes_avg)} · nee ${a.no_n}× → gem. ${pc(a.no_avg)}`));
+    r.appendChild(tx); lb.appendChild(r); });
   const ms=$("missed"); clear(ms); const ml=st.missed||[];
   if(!ml.length) ms.appendChild(el("div","empty","Nog geen afgewezen munten na 2 uur gemeten"));
   ml.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason));

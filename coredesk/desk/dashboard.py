@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, loop, report, scout, shadow, solprice, tracing, walletbal
+from . import agents, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -172,6 +172,11 @@ def build_state() -> dict:
         passed = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM decisions WHERE stage='guard' AND outcome='pass'")
         log_events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events "
                                  "WHERE kind IN ('card','buy','sell','found','kill') ORDER BY id DESC LIMIT 14")
+        week = time.time() - 7 * 86400
+        learn_shadows = _rows(conn, "SELECT mint, ts, change_pct FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL",
+                              (week,))
+        learn_votes = _rows(conn, "SELECT agent, vote, mint, ts FROM votes WHERE ts>? AND mint IN "
+                                  "(SELECT mint FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL)", (week, week))
         shadow_rows = _rows(conn, "SELECT reason, resolved_ts, change_pct FROM shadow WHERE ts>?",
                             (time.time() - 7 * 86400,))
         day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
@@ -252,6 +257,7 @@ def build_state() -> dict:
         "connections": connections(),
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": speed,
+        "learn": learn.scorecard(learn_votes, learn_shadows),
         "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
