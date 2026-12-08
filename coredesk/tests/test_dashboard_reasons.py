@@ -17,3 +17,14 @@ def test_no_buy_reasons():
 
 def test_bought_has_no_reason():
     assert reason_key(["Agents: 5/8 ja", "Gekocht 0.0800 SOL (live)"]) is None
+
+
+def test_state_lists_trades_for_the_alert_even_when_many_other_events_follow():
+    from desk import dashboard, db
+    db.init_db()
+    db.log_event("buy", "Gekocht $AAA: 4/8 agents eens", "MintA", "AAA")
+    for _ in range(60):  # cards and checks push the buy out of the last-40 events
+        db.log_event("checking", "Bezig", "MintX", "X")
+    st = dashboard.build_state()
+    assert st["ticker"] and st["ticker"][0]["symbol"] == "AAA" and st["ticker"][0]["id"] > 0
+    assert st["buys_total"] >= 1

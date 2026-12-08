@@ -128,6 +128,9 @@ def build_state() -> dict:
         open_pos = _rows(conn, "SELECT mint, symbol, entry_ts, entry_price_usd, last_price_usd, size_sol, agree, "
                                "trailing_armed FROM positions WHERE status='open' ORDER BY entry_ts DESC")
         events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events ORDER BY id DESC LIMIT 40")
+        trade_events = _rows(conn, "SELECT id, ts, kind, symbol, text FROM events WHERE kind IN ('buy','sell') "
+                                   "ORDER BY id DESC LIMIT 10")
+        buys_total = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='buy'")
         cards = _rows(conn, "SELECT ts, symbol, text, data_json FROM events WHERE kind='card' ORDER BY id DESC "
                             "LIMIT 9")
         checking = _rows(conn, "SELECT ts, symbol, data_json FROM events WHERE kind='checking' ORDER BY id DESC "
@@ -201,8 +204,9 @@ def build_state() -> dict:
         "exits": [{"symbol": e["symbol"], "ts": e["ts"], "reason": e["reason"], "pnl_pct": e["pnl_pct"],
                    "sol": e["net_pnl_sol"] if e["net_pnl_sol"] is not None else e["gross_pnl_sol"]}
                   for e in reversed(exits[-25:])],
-        "ticker": [{"kind": e["kind"], "symbol": e["symbol"], "text": e["text"]}
-                   for e in events if e["kind"] in ("buy", "sell")][:10],
+        "ticker": [{"id": e["id"], "ts": e["ts"], "kind": e["kind"], "symbol": e["symbol"], "text": e["text"]}
+                   for e in trade_events],
+        "buys_total": buys_total[0]["n"] if buys_total else 0,
         "feed": [{"ts": e["ts"], "kind": e["kind"], "text": e["text"]} for e in events if e["kind"] not in ("card", "checking")][:20],
         "agents": agent_cards, "min_agree": CONFIG.min_agree,
         "checking": now_checking, "latest": card(cards[0]) if cards else None,

@@ -124,6 +124,10 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 .rg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:10px 0}
 .toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translate(-50%,-160%);transition:transform .35s cubic-bezier(.2,.9,.3,1.2);z-index:10;background:rgba(14,18,25,.95);border:1px solid var(--line2);border-radius:18px;padding:11px 15px;font-size:13px;font-weight:600;max-width:92vw;box-shadow:0 14px 40px rgba(0,0,0,.6);backdrop-filter:blur(14px)}
 .toast.on{transform:translate(-50%,0)}
+.alert{display:none;margin:10px 0;padding:14px 15px;border-radius:18px;cursor:pointer;background:linear-gradient(135deg,rgba(46,232,138,.18),rgba(32,200,255,.14));border:1px solid rgba(46,232,138,.5);box-shadow:0 0 0 0 rgba(46,232,138,.5);animation:ring 1.6s ease-out infinite}
+.alert.sell{background:linear-gradient(135deg,rgba(255,210,63,.16),rgba(255,77,106,.12));border-color:rgba(255,210,63,.5)}
+.alert b{display:block;font-size:15px;margin-bottom:3px}.alert span{font-size:13px;color:var(--dim,#9aa4b2)}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(46,232,138,.45)}100%{box-shadow:0 0 0 14px rgba(46,232,138,0)}}
 .note{color:var(--mut);font-size:11px;margin-top:14px;line-height:1.55}
 .fade{animation:fade .4s ease}
 @keyframes fade{from{opacity:.3}to{opacity:1}}
@@ -140,6 +144,7 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
     <span class="pill" id="mode">papier</span>
   </div>
   <div class="ticker" id="ticker"></div>
+  <div class="alert" id="alert"><b id="alert-t"></b><span id="alert-s"></span></div>
 
   <div class="glass hero">
     <div class="row"><span class="lab">Saldo desk</span><div class="sp"></div><span class="mult" id="mult">1.00x</span></div>
@@ -261,7 +266,23 @@ function item(s, title, sub, val, valSub, cls){
   if(val!==undefined){ const v=el("div","v "+(cls||""), val); if(valSub) v.appendChild(el("span",null,valSub)); it.appendChild(v); }
   return it;
 }
-let lastToast = null;
+const SEEN_KEY="coredesk-seen-trade";
+let baseTitle=document.title;
+function tradeAlert(ticker, buysTotal){
+  // Every buy or sell shows a big card until it is tapped; the first trade ever gets its own title.
+  const seen=Number(localStorage.getItem(SEEN_KEY)||0), newest=ticker[0], a=$("alert");
+  if(!newest || newest.id<=seen){ a.style.display="none"; document.title=baseTitle; return; }
+  const fresh=ticker.filter(t=>t.id>seen), buy=newest.kind==="buy";
+  const first=buy && buysTotal===1;
+  $("alert-t").textContent=(first?"Eerste transactie! ":"")+(buy?"Gekocht":"Verkocht")+(newest.symbol?" $"+newest.symbol:"")
+    +(fresh.length>1?` (+${fresh.length-1} meer)`:"");
+  $("alert-s").textContent=newest.text+" · "+new Date(newest.ts*1000).toLocaleTimeString("nl-NL")+" · tik om te sluiten";
+  a.className="alert"+(buy?"":" sell"); a.style.display="block";
+  if(a.dataset.id!==String(newest.id)){ a.dataset.id=String(newest.id); toast((buy?"Gekocht":"Verkocht")+(newest.symbol?" $"+newest.symbol:""));
+    if(navigator.vibrate) navigator.vibrate([200,100,200]); }
+  document.title=`(${fresh.length}) ${buy?"Gekocht":"Verkocht"} · ${baseTitle}`;
+  a.onclick=()=>{ localStorage.setItem(SEEN_KEY,String(newest.id)); a.style.display="none"; document.title=baseTitle; };
+}
 function toast(t){ const n=$("toast"); n.textContent=t; n.classList.add("on"); setTimeout(()=>n.classList.remove("on"),3800); }
 
 function chart(curve){
@@ -412,8 +433,7 @@ function render(st){
   $("rc-costs").textContent=`Kosten afgetrokken: ${Number(rc.costs_sol).toFixed(4)} SOL · resultaat ${sol(rc.net_sol)} SOL (${Number(rc.multiple).toFixed(2)}x)`;
   $("rc-bar").textContent=st.mode==="live"?"Live: echte trades. Kosten zijn geschat; je wallet in Phantom is de waarheid.":rc.meets_paper_bar?"Paper-test gehaald (50 trades, winst na kosten).":"Paper-test nog niet gehaald (50 trades, winst na kosten).";
 
-  const newest=st.ticker[0]; if(newest && lastToast!==null && newest.text!==lastToast) toast(newest.text);
-  lastToast = newest ? newest.text : "";
+  tradeAlert(st.ticker||[], Number(st.buys_total||0));
 }
 
 let paused=false;
