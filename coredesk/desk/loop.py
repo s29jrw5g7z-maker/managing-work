@@ -42,8 +42,43 @@ def kill_switch() -> str | None:
     return None
 
 
+ERROR_RETRY_SECONDS = 30        # a check failed (429, timeout): that pass was a no, ask again soon
+NO_BUY_RETRY_SECONDS = 90       # passed every safety check, agents said no: votes change fast
+SOFT_RETRY_SECONDS = 300        # liquidity/volume/route just short: numbers can still grow
+HARD_REJECT_SECONDS = 3600      # rarely changes; saves RPC credits for fresh coins
+# Market numbers that can still grow, or lookups that can still appear.
+SOFT_RULES = {"min_liquidity", "min_volume_h24", "min_trades_h24", "price_unknown", "no_buy_route", "no_sell_route",
+              "round_trip_loss", "rugcheck_unavailable", "lp_lock_unknown", "holders_unknown", "bundles_unknown",
+              "mcap_liquidity_ratio"}
+HARD_RULES = {"mint_authority_live", "freeze_authority_live", "unknown_token_program", "token2022_extension",
+              "rugged", "known_rug_deployer", "creator_split", "creator_unknown"}
+
+
+def cooldown_for(outcome: str, reason: str) -> float:
+    """How long a coin is left alone after the guard decided on it."""
+    if outcome == "error":
+        return ERROR_RETRY_SECONDS
+    if outcome == "pass":
+        return NO_BUY_RETRY_SECONDS
+    if reason in HARD_RULES:
+        return HARD_REJECT_SECONDS
+    if reason in SOFT_RULES:
+        return SOFT_RETRY_SECONDS
+    return CONFIG.reject_cooldown_seconds
+
+
 def skip(mint: str) -> bool:
-    return db.has_open_position(mint) or db.recently_checked(mint, CONFIG.reject_cooldown_seconds)
+    if db.has_open_position(mint):
+        return True
+    last = db.last_guard_decision(mint)
+    return last is not None and time.time() - last[0] < cooldown_for(last[1], last[2])
+
+
+def _retry_later(c: Candidate) -> None:
+    """Soft rejects, errors and no-buys come back once their cooldown is over."""
+    last = db.last_guard_decision(c.mint)
+    if last and (last[1] in ("error", "pass") or last[2] in SOFT_RULES):
+        scout.requeue(c.mint, cooldown_for(last[1], last[2]) + 5)
 
 
 def _card(c: Candidate, steps: list[str], result: str, votes: list[dict] | None = None, **extra) -> None:
@@ -59,6 +94,8 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         steps.append(f"Afgewezen: {why}")
         _card(c, steps, "reject")
         shadow.record(c, why)
+        if not dry_run:
+            _retry_later(c)
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "reject", "why": why}
 
     votes = await agents.run_all(c, ev)
@@ -73,6 +110,8 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         steps.append(f"Geen koop: {decision['why']}")
         _card(c, steps, "pass_no_buy", votes)
         shadow.record(c, decision["why"])
+        if not dry_run:
+            _retry_later(c)
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "no_buy", "why": decision["why"], "votes": votes}
 
     if dry_run:

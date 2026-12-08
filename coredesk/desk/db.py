@@ -217,6 +217,14 @@ def recently_checked(mint: str, within_seconds: float) -> bool:
         return row is not None
 
 
+def last_guard_decision(mint: str) -> tuple[float, str, str] | None:
+    """(ts, outcome, reason) of the newest guard decision on this mint, or None."""
+    with connect() as conn:
+        row = conn.execute("SELECT ts, outcome, reason FROM decisions WHERE mint=? AND stage='guard' "
+                           "ORDER BY ts DESC LIMIT 1", (mint,)).fetchone()
+        return (row[0], row[1], row[2] or "") if row else None
+
+
 def buys_in_last_hour() -> int:
     with connect() as conn:
         row = conn.execute("SELECT COUNT(*) FROM orders WHERE side='buy' AND status IN ('filled','simulated','Success') "

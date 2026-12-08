@@ -4,6 +4,7 @@ not the source of truth, per the brief's own warning that they drift and
 break in quiet ways."""
 from __future__ import annotations
 
+import asyncio
 import base64
 from typing import Any
 
@@ -24,15 +25,22 @@ class RPCError(RuntimeError):
     and on the dashboard."""
 
 
+RATE_LIMIT_WAITS = (0.4, 1.2)  # a 429 was not processed, so asking again is safe
+
+
 async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
-    try:
-        resp = await client.post(
-            CONFIG.solana_rpc_url,
-            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-            timeout=15,
-        )
-    except httpx.HTTPError as exc:
-        raise RPCError(f"RPC {method}: {type(exc).__name__}") from None
+    for wait in (*RATE_LIMIT_WAITS, None):
+        try:
+            resp = await client.post(
+                CONFIG.solana_rpc_url,
+                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                timeout=15,
+            )
+        except httpx.HTTPError as exc:
+            raise RPCError(f"RPC {method}: {type(exc).__name__}") from None
+        if resp.status_code != 429 or wait is None:
+            break
+        await asyncio.sleep(wait)
     if resp.status_code != 200:
         raise RPCError(f"RPC {method}: HTTP {resp.status_code}")
     data = resp.json()

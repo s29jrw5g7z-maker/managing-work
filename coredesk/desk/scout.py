@@ -42,6 +42,9 @@ DUE_PER_PASS = 150                      # 5 DexScreener calls of 30 mints
 MIGRATION = "pumpportal_migration"
 NEW_POOL = "geckoterminal_new"
 DEX = "dexscreener"
+RETRY = "retry"
+RETRY_GIVE_UP_SECONDS = 2 * 3600
+_retry_since: dict[str, float] = {}
 DEX_EVERY_SECONDS = 60
 _dex_state = {"last": 0.0, "turn": 0}
 PENDING_SAVE_EVERY_SECONDS = 30
@@ -182,8 +185,28 @@ async def poll_once(now: float | None = None) -> list[Candidate]:
     return await enrich(mints, "geckoterminal")
 
 
+def requeue(mint: str, after_seconds: float, now: float | None = None) -> bool:
+    """Look at a checked coin again after `after_seconds` (it has to pass every
+    check again). A coin is retried for at most RETRY_GIVE_UP_SECONDS."""
+    now = time.time() if now is None else now
+    since = _retry_since.setdefault(mint, now)
+    if now - since > RETRY_GIVE_UP_SECONDS or mint in PENDING:
+        return False
+    # due once now - last >= PENDING_RECHECK_SECONDS, i.e. after `after_seconds`
+    PENDING[mint] = [now - CONFIG.min_age_seconds, now + after_seconds - PENDING_RECHECK_SECONDS]
+    PENDING_SOURCE[mint] = RETRY
+    if len(_retry_since) > PENDING_MAX:
+        for old in [m for m, t in _retry_since.items() if now - t > RETRY_GIVE_UP_SECONDS]:
+            del _retry_since[old]
+    _trim_pending()
+    return True
+
+
 def _give_up_after(mint: str) -> float:
-    return NEW_POOL_GIVE_UP_SECONDS if PENDING_SOURCE.get(mint) in (NEW_POOL, DEX) else PENDING_GIVE_UP_SECONDS
+    source = PENDING_SOURCE.get(mint)
+    if source == RETRY:
+        return RETRY_GIVE_UP_SECONDS + CONFIG.min_age_seconds
+    return NEW_POOL_GIVE_UP_SECONDS if source in (NEW_POOL, DEX) else PENDING_GIVE_UP_SECONDS
 
 
 async def poll_dexscreener(now: float | None = None) -> None:

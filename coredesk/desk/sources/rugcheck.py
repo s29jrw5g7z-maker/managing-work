@@ -3,6 +3,8 @@ top of RPC ground truth for mint/freeze authority, plus LP-lock and
 "rugged"/insider-network flags that RPC alone can't give us."""
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 
 from ..config import CONFIG
@@ -17,6 +19,10 @@ async def get_report(mint: str) -> dict:
     if CONFIG.rugcheck_api_key:
         headers["Authorization"] = f"Bearer {CONFIG.rugcheck_api_key}"
     async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{BASE}/tokens/{mint}/report", headers=headers, timeout=20)
+        for wait in (0.5, 1.5, None):
+            resp = await client.get(f"{BASE}/tokens/{mint}/report", headers=headers, timeout=20)
+            if resp.status_code != 429 or wait is None:
+                break
+            await asyncio.sleep(wait)
         resp.raise_for_status()
         return resp.json()
