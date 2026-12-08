@@ -35,9 +35,9 @@ db.open_position("MDEMOF", "DEMOF", 1.0, 0.08, entry_costs_sol=0.0029, mode="pap
 db.update_position("MDEMOF", 1.15, 1.09, True)
 votes = [{"agent": a, "vote": v, "note": n} for a, v, n in [
     ("FEED", "yes", "3.2u oud, 410 kopen / 290 verkopen"), ("RANK", "yes", "trending #4"),
-    ("SURGE", "yes", "vol 2.6x / 5m"), ("ALPHA", "abstain", "niet gekoppeld (GMGN/Birdeye key nodig)"),
+    ("SURGE", "yes", "vol 2.6x / 5m"), ("ALPHA", "yes", "31 kopers, top-3 22% van kopen (100 swaps)"),
     ("COPY", "abstain", "geen wallets in config/copy_wallets.txt"), ("HOLD", "yes", "top10 12%, grootste 2.1%"),
-    ("WHALE", "abstain", "niet gekoppeld (GMGN/Birdeye key nodig)"), ("DEV", "yes", "dev 0.0%, bundles 1.4%")]]
+    ("WHALE", "abstain", "1 grote kopers 6.2 SOL, 0 grote verkopers 0.0 SOL"), ("DEV", "yes", "dev 0.0%, bundles 1.4%")]]
 assert [v["agent"] for v in votes] == agents.AGENTS
 db.log_votes("MDEMOF", "DEMOF", votes)
 db.log_event("card", "bought", "MDEMOF", "DEMOF", {

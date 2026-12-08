@@ -6,7 +6,7 @@ Alles hieronder doe je in Safari en de App Store. Je hebt geen computer of termi
 
 **Wat waar komt te staan:**
 - **Railway** draait de bot dag en nacht (de "computer die blijft aanstaan").
-- **Helius** levert de Solana-verbinding, zodat de rug-checks niet geblokkeerd worden.
+- **Helius** levert de Solana-verbinding, zodat de rug-checks niet geblokkeerd worden. Met dezelfde URL kijken WHALE en ALPHA naar de laatste swaps van een coin (10 credits per coin die door de guard komt).
 - **Je iPhone** gebruik je om te kijken, op pauze te zetten, alles te verkopen en meldingen te krijgen.
 
 Plak keys en wachtwoorden alleen in Railway, nooit in een chat.

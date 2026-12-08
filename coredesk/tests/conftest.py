@@ -19,6 +19,7 @@ os.environ.update({
     "JUPITER_API_KEY": "",
     "SOLANA_PRIVATE_KEY": "",
     "SOLANA_RPC_URL": "https://api.mainnet-beta.solana.com",
+    "HELIUS_API_KEY": "",
     "STACK_SIZE_SOL": "1.0",
 })
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

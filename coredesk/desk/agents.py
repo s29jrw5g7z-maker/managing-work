@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from . import rpc, scout
+from . import helius, rpc, scout
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -18,7 +18,7 @@ ROLES = {
     "FEED": "nieuwe pairs, koopdruk",
     "RANK": "trending rang",
     "SURGE": "volume-piek 5 min",
-    "ALPHA": "top traders erin",
+    "ALPHA": "brede groep kopers",
     "COPY": "wallets die jij volgt",
     "HOLD": "verdeling holders",
     "WHALE": "grote kopers",
@@ -61,12 +61,53 @@ def surge(c: Candidate) -> dict:
     return vote("SURGE", "abstain", f"vol {x:.1f}x / 5m")
 
 
-def alpha(_: Candidate) -> dict:
-    return vote("ALPHA", "abstain", "niet gekoppeld (GMGN/Birdeye key nodig)")
+async def swap_flow(c: Candidate) -> tuple[helius.Flow | None, str]:
+    """The latest swaps in the coin's pool, shared by ALPHA and WHALE.
+    Returns (flow, "") or (None, reason); without data both abstain."""
+    if not helius.api_key():
+        return None, "niet gekoppeld (Helius-key nodig)"
+    if not c.pool_address:
+        return None, "geen pool-adres"
+    try:
+        rows = await helius.pool_history(c.pool_address, CONFIG.swaps_sample)
+    except Exception as exc:  # noqa: BLE001  no data is not a yes
+        logger.info("swap history failed for %s: %s", c.symbol, exc if isinstance(exc, helius.HeliusError)
+                    else type(exc).__name__)
+        return None, "Helius fout"
+    return helius.flow_from(rows, c.mint), ""
 
 
-def whale(_: Candidate) -> dict:
-    return vote("WHALE", "abstain", "niet gekoppeld (GMGN/Birdeye key nodig)")
+def alpha(flow: helius.Flow | None, why: str = "") -> dict:
+    """Many different wallets buying, not three wallets pumping it."""
+    if flow is None:
+        return vote("ALPHA", "abstain", why)
+    if flow.swaps < CONFIG.alpha_min_swaps:
+        return vote("ALPHA", "abstain", f"te weinig swaps ({flow.swaps})")
+    total = sum(flow.buys.values())
+    n = len(flow.buys)
+    top3 = 100 * sum(sorted(flow.buys.values(), reverse=True)[:3]) / total if total else 100.0
+    note = f"{n} kopers, top-3 {top3:.0f}% van kopen ({flow.swaps} swaps)"
+    if n < CONFIG.alpha_no_buyers or top3 >= CONFIG.alpha_no_top3_pct:
+        return vote("ALPHA", "no", note)
+    if n >= CONFIG.alpha_yes_buyers and top3 <= CONFIG.alpha_yes_top3_pct:
+        return vote("ALPHA", "yes", note)
+    return vote("ALPHA", "abstain", note)
+
+
+def whale(flow: helius.Flow | None, why: str = "") -> dict:
+    """Wallets that put at least WHALE_MIN_SOL in (or took it out)."""
+    if flow is None:
+        return vote("WHALE", "abstain", why)
+    big = CONFIG.whale_min_sol
+    wb = {w: v for w, v in flow.buys.items() if v >= big}
+    ws = {w: v for w, v in flow.sells.items() if v >= big}
+    buy_sol, sell_sol = sum(wb.values()), sum(ws.values())
+    note = f"{len(wb)} grote kopers {buy_sol:.1f} SOL, {len(ws)} grote verkopers {sell_sol:.1f} SOL"
+    if ws and sell_sol >= 2 * buy_sol:
+        return vote("WHALE", "no", note)
+    if len(wb) >= CONFIG.whale_min_buyers and buy_sol >= 1.5 * sell_sol:
+        return vote("WHALE", "yes", note)
+    return vote("WHALE", "abstain", note)
 
 
 def load_copy_wallets() -> list[str]:
@@ -116,4 +157,5 @@ def dev(ev: dict) -> dict:
 
 
 async def run_all(c: Candidate, ev: dict) -> list[dict]:
-    return [feed(c), rank(c), surge(c), alpha(c), await copy(c), hold(ev), whale(c), dev(ev)]
+    flow, why = await swap_flow(c)
+    return [feed(c), rank(c), surge(c), alpha(flow, why), await copy(c), hold(ev), whale(flow, why), dev(ev)]

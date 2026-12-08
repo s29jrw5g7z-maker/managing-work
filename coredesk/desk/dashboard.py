@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, loop, report
+from . import agents, db, helius, loop, report
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -53,7 +53,9 @@ def connections() -> list[dict]:
         {"name": "Burner wallet (SOLANA_PRIVATE_KEY)", "ok": bool(CONFIG.solana_private_key),
          "note": "alleen voor live, nooit in chat"},
         {"name": "Copy-wallets (COPY)", "ok": copy_n > 0, "note": f"{copy_n} wallets in config/copy_wallets.txt"},
-        {"name": "GMGN/Birdeye (ALPHA, WHALE)", "ok": False, "note": "nog niet gebouwd; die 2 agents onthouden zich"},
+        {"name": "Helius Parsed Events (ALPHA, WHALE)", "ok": bool(helius.api_key()),
+         "note": "gekoppeld via je Helius-key, 10 credits per coin" if helius.api_key()
+         else "nodig: Helius-RPC-URL of HELIUS_API_KEY, anders onthouden ALPHA en WHALE zich"},
         {"name": "PumpPortal, GeckoTerminal, DexScreener, RugCheck", "ok": True, "note": "gratis, geen key"},
         {"name": "Dashboard-wachtwoord (DASHBOARD_TOKEN)", "ok": bool(CONFIG.dashboard_token),
          "note": "nodig als je dit op je telefoon opent"},

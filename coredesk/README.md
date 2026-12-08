@@ -24,10 +24,10 @@ Papiermodus is de standaard. Dit is geen financieel advies. De bedragen in de vi
    | FEED | koopdruk in het afgelopen uur | DexScreener |
    | RANK | trending-plek (top 20) | GeckoTerminal |
    | SURGE | volume in 5 min tegen het uurgemiddelde | DexScreener |
-   | ALPHA | top traders erin | **niet gekoppeld**, onthoudt zich |
+   | ALPHA | veel verschillende kopers, niet 3 wallets die alles kopen | Helius Parsed Events |
    | COPY | jouw eigen wallets in `config/copy_wallets.txt` | jouw RPC |
    | HOLD | spreiding van holders | RPC |
-   | WHALE | grote kopers | **niet gekoppeld**, onthoudt zich |
+   | WHALE | wallets die ≥ 5 SOL kopen of verkopen | Helius Parsed Events |
    | DEV | dev-% en bundles-% | RPC + RugCheck |
 
 4. **Core**: kopen alleen bij 0 keer nee en minstens 4 keer ja (`MIN_AGREE`). Dat beslist Python. Met een Anthropic-key leest Claude daarna mee, maar Claude kan alleen blokkeren. Faalt Claude terwijl er een key is, dan wordt er niet gekocht.
@@ -62,7 +62,7 @@ Tests (geen netwerk, geen keys): `pip install -r requirements-dev.txt && python 
 | Burner wallet (`SOLANA_PRIVATE_KEY`) | live tekenen | pas bij live, nooit in chat |
 | Wallets om te volgen (`config/copy_wallets.txt`) | COPY-agent | optioneel |
 | `DASHBOARD_TOKEN` | dashboard op je telefoon via een VPS | ja, als je het van buitenaf opent |
-| GMGN- of Birdeye-key | ALPHA en WHALE | nog niet gebouwd |
+| Helius (zelfde URL als de RPC, of `HELIUS_API_KEY`) | ALPHA en WHALE: de laatste 100 swaps in de pool, 10 credits per coin die door de guard komt | ja, anders onthouden ze zich |
 
 Phantom kan niet zonder jou tekenen. De bot tekent alleen lokaal in `desk/wallet.py` met een burner. Gebruik geen custodial bots en geen code van onbekende GitHub-links.
 

@@ -86,6 +86,15 @@ class Config:
     volume_spike_x: float = field(default_factory=lambda: _float("VOLUME_SPIKE_X", 2.0))
     volume_fade_x: float = field(default_factory=lambda: _float("VOLUME_FADE_X", 0.5))
     trend_top_n: int = field(default_factory=lambda: _int("TREND_TOP_N", 20))
+    # WHALE and ALPHA read the latest swaps in the pool (Helius Parsed Events, 10 credits per coin).
+    swaps_sample: int = field(default_factory=lambda: _int("SWAPS_SAMPLE", 100))
+    whale_min_sol: float = field(default_factory=lambda: _float("WHALE_MIN_SOL", 5.0))
+    whale_min_buyers: int = field(default_factory=lambda: _int("WHALE_MIN_BUYERS", 2))
+    alpha_min_swaps: int = field(default_factory=lambda: _int("ALPHA_MIN_SWAPS", 20))
+    alpha_yes_buyers: int = field(default_factory=lambda: _int("ALPHA_YES_BUYERS", 20))
+    alpha_yes_top3_pct: float = field(default_factory=lambda: _float("ALPHA_YES_TOP3_PCT", 50.0))
+    alpha_no_buyers: int = field(default_factory=lambda: _int("ALPHA_NO_BUYERS", 5))
+    alpha_no_top3_pct: float = field(default_factory=lambda: _float("ALPHA_NO_TOP3_PCT", 80.0))
 
     # --- Size and exits ---
     stack_size_sol: float = field(default_factory=lambda: _float("STACK_SIZE_SOL", 1.0))

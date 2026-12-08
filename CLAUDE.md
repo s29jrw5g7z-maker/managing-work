@@ -23,7 +23,7 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - `coredesk/` is a clean 8-agent bot (FEED, RANK, SURGE, ALPHA, COPY, HOLD, WHALE, DEV -> core -> execute) built from the user's videos. It shares no code or database with `grokbot/`; keep it that way. Run its commands from `coredesk/`; tests: `python -m pytest -q tests`.
 - The fixed rules above apply to it as well. Its core decides in Python (0 no-votes and at least MIN_AGREE yes-votes); Claude may only veto, and a Claude failure while a key is set means no buy.
 - Hosting is Railway from the user's iPhone (`coredesk/IPHONE.md`, `coredesk/Dockerfile`). The dashboard needs `DASHBOARD_TOKEN` off-localhost; pause and flatten are dashboard buttons (`/api/pause`, `/api/flatten`, cookie + `X-Desk` header).
-- RPC error messages must never include the RPC URL (a Helius URL carries the API key); see `RPCError` in `coredesk/desk/rpc.py`.
+- RPC error messages must never include the RPC URL (a Helius URL carries the API key); see `RPCError` in `coredesk/desk/rpc.py` and `HeliusError` in `coredesk/desk/helius.py` (WHALE and ALPHA, Parsed Events).
 
 ## Secrets
 - Never read, print, log or commit `.env`, `SOLANA_PRIVATE_KEY` or any API key. Never ask the user to paste a key into chat.
