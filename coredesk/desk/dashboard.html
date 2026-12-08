@@ -4,13 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Core Desk">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <title>Core Desk</title>
 <style>
 :root{--bg:#05070a;--card:#0d1117;--line:#1b222c;--mut:#7d8794;--txt:#e9eef4;--g:#2ee88a;--r:#ff4d6a;
 --FEED:#2ee88a;--RANK:#38c6ff;--SURGE:#ffd23f;--ALPHA:#ff9a3c;--COPY:#ff5fbf;--HOLD:#5b8cff;--WHALE:#a970ff;--DEV:#ff4d6a}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--txt);font:14px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.wrap{max-width:460px;margin:0 auto;padding:14px 14px 90px}
+.wrap{max-width:460px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 14px 90px}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn.warn{border-color:#5a1f2a;color:#ff8aa0}
+.btn.on{background:#3a2a0a;border-color:#7a5a12;color:#ffd23f}
+.banner{margin:10px 0;padding:9px 12px;border-radius:12px;background:#3a2a0a;color:#ffd23f;font-size:12.5px;display:none}
 .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
 .top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .logo{width:34px;height:34px;border-radius:10px;background:radial-gradient(circle at 30% 30%,#3a4352,#11161d);display:grid;place-items:center;border:1px solid #2a3340}
@@ -112,6 +122,13 @@ border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 0 14px
     <div class="st"><b class="mono" id="s-wl">0/0</b><span>w / l</span></div>
   </div>
   <div class="kill" id="kill"></div>
+  <div class="banner" id="banner"></div>
+
+  <h3>Bediening</h3>
+  <div class="ctl">
+    <button class="btn" id="b-pause">Pauze</button>
+    <button class="btn warn" id="b-flat">Alles verkopen</button>
+  </div>
 
   <h3>8 agents · live load <span class="sp"></span><span class="sub" id="running">8 actief</span></h3>
   <div class="grid" id="agents"></div>
@@ -254,7 +271,7 @@ function render(st){
   $("balsub").textContent=`start ${st.stack} SOL · ${sol(st.balance-st.stack)} SOL · ${st.wins}W/${st.losses}L · na geschatte kosten`;
   chart(st.curve);
   $("s-scan").textContent=st.scanned; $("s-sig").textContent=st.signals; $("s-tr").textContent=st.trades; $("s-wl").textContent=st.wins+"/"+st.losses;
-  const k=$("kill"); if(st.kill){ k.style.display="block"; k.textContent="Kill switch actief: "+st.kill+" — geen nieuwe buys, exits lopen door."; } else k.style.display="none";
+  const k=$("kill"); if(st.kill && !st.paused){ k.style.display="block"; k.textContent="Kill switch actief: "+st.kill+" — geen nieuwe buys, exits lopen door."; } else k.style.display="none";
 
   const tk=$("ticker"); clear(tk);
   if(!st.ticker.length) tk.appendChild(el("div","tk","Nog geen trades"));
@@ -318,9 +335,32 @@ function render(st){
   lastToast = newest ? newest.text : "";
 }
 
+let paused=false;
 async function tick(){
-  try{ const r=await fetch("/api/state",{cache:"no-store"}); if(r.ok) render(await r.json()); }catch(e){}
+  try{
+    const r=await fetch("/api/state",{cache:"no-store",credentials:"same-origin"});
+    if(r.status===401){ location.reload(); return; }
+    if(r.ok){ const st=await r.json(); render(st); controls(st); }
+  }catch(e){}
 }
+function controls(st){
+  paused=!!st.paused;
+  const p=$("b-pause"); p.textContent=paused?"Hervat":"Pauze"; p.className="btn"+(paused?" on":"");
+  const b=$("banner"); const msgs=[];
+  if(st.paused) msgs.push("Gepauzeerd: geen nieuwe buys en geen scans. Open posities worden wel bewaakt.");
+  if(st.flatten_pending) msgs.push("Alles verkopen loopt: binnen een paar seconden staat alles dicht.");
+  b.textContent=msgs.join(" "); b.style.display=msgs.length?"block":"none";
+}
+async function post(path, body){
+  const r=await fetch(path,{method:"POST",credentials:"same-origin",headers:{"X-Desk":"1","Content-Type":"application/json"},body:JSON.stringify(body||{})});
+  if(r.status===401){ location.reload(); return null; }
+  return r.ok ? r.json() : null;
+}
+$("b-pause").onclick=async()=>{ await post("/api/pause",{on:!paused}); toast(paused?"Hervat":"Gepauzeerd"); tick(); };
+$("b-flat").onclick=async()=>{
+  if(!confirm("Alle open posities nu verkopen?")) return;
+  await post("/api/flatten"); toast("Alles verkopen gevraagd"); tick();
+};
 $("b-conn").onclick=()=>$("conn").classList.add("on");
 $("b-recap").onclick=()=>$("recap").classList.add("on");
 document.querySelectorAll(".sheet").forEach(s=>s.addEventListener("click",e=>{ if(e.target===s||e.target.hasAttribute("data-close")) s.classList.remove("on"); }));

@@ -4,6 +4,8 @@ Een schone, losse bot (los van `grokbot/`) naar het model uit de video's: 8 agen
 
 Papiermodus is de standaard. Dit is geen financieel advies. De bedragen in de video's zijn marketing: niemand kan verdubbelen beloven, en een eerdere letterlijke nabouw verloor 23,8% op papier.
 
+**Alles vanaf je iPhone (Railway + Helius, geen computer nodig): zie [IPHONE.md](IPHONE.md).**
+
 ## Wat er per coin gebeurt
 
 1. **Vinden**: PumpPortal (migraties), GeckoTerminal (nieuw en trending) en DexScreener (cijfers). Alleen coins van 15 min tot 72 uur oud en met een market cap van $60k tot $20M.

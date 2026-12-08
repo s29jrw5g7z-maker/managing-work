@@ -8,6 +8,10 @@ _tmp = tempfile.mkdtemp(prefix="coredesk-test-")
 os.environ.update({
     "DB_PATH": os.path.join(_tmp, "test.db"),
     "FLATTEN_FLAG_PATH": os.path.join(_tmp, "FLATTEN"),
+    "PAUSE_FLAG_PATH": os.path.join(_tmp, "PAUSE"),
+    "NTFY_TOPIC": "",
+    "DASHBOARD_TOKEN": "",
+    "DASHBOARD_HOST": "127.0.0.1",
     "DENYLIST_PATH": os.path.join(_tmp, "denylist.txt"),
     "COPY_WALLETS_PATH": os.path.join(_tmp, "copy_wallets.txt"),
     "LIVE_TRADING": "false",
@@ -33,7 +37,7 @@ MARKETS = [{"pubkey": "POOL1", "lp": {"lpLockedPct": 100}}]
 
 @pytest.fixture(autouse=True)
 def fresh_db():
-    for k in ("DB_PATH", "COPY_WALLETS_PATH", "FLATTEN_FLAG_PATH", "DENYLIST_PATH"):
+    for k in ("DB_PATH", "COPY_WALLETS_PATH", "FLATTEN_FLAG_PATH", "PAUSE_FLAG_PATH", "DENYLIST_PATH"):
         if os.path.exists(os.environ[k]):
             os.remove(os.environ[k])
     db.init_db()

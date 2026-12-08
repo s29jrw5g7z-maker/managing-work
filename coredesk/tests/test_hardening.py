@@ -190,3 +190,110 @@ def test_token_protects_dashboard(monkeypatch):
         assert token not in json.dumps(state)
     finally:
         server.shutdown()
+
+
+# --- phone / Railway -----------------------------------------------------------
+
+def test_railway_defaults(monkeypatch, tmp_path):
+    import importlib
+
+    import desk.config as cfgmod
+
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
+    monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(tmp_path))
+    for k in ("DASHBOARD_HOST", "DB_PATH", "FLATTEN_FLAG_PATH", "PAUSE_FLAG_PATH"):
+        monkeypatch.delenv(k, raising=False)
+    c = cfgmod.Config()
+    assert c.dashboard_host == "0.0.0.0"
+    assert c.db_path == str(tmp_path / "coredesk.db") and c.pause_flag_path == str(tmp_path / "PAUSE")
+    assert "DASHBOARD_TOKEN" in dashboard.bind_problem(c)
+    monkeypatch.delenv("RAILWAY_ENVIRONMENT")
+    assert cfgmod.Config().dashboard_host == "127.0.0.1"
+
+
+def test_token_characters_are_checked():
+    assert "letters" in dashboard.bind_problem(dataclasses.replace(CONFIG, dashboard_token="abc;def ghi jkl mno"))
+
+
+def test_pause_blocks_buys_but_not_exits(fakes, good, monkeypatch):
+    Path(CONFIG.pause_flag_path).touch()
+    try:
+        assert asyncio.run(loop.evaluate(good))["outcome"] == "blocked"
+        assert db.open_positions() == []
+        db.open_position("M1", "ONE", 1.0, 0.08)
+        _price(monkeypatch, 0.5)
+        assert asyncio.run(risk.check_all())[0]["reason"] == "stop_loss"   # exits still run
+    finally:
+        Path(CONFIG.pause_flag_path).unlink(missing_ok=True)
+
+
+def test_alerts_are_optional_and_throttled(monkeypatch):
+    from desk import alerts
+
+    sent = []
+
+    async def fake_send(text, title="Core Desk"):
+        sent.append(text)
+
+    monkeypatch.setattr(alerts, "send", fake_send)
+
+    async def go():
+        alerts.notify("a")                                   # no topic: nothing
+        monkeypatch.setattr(alerts, "CONFIG", dataclasses.replace(CONFIG, ntfy_topic="t" * 20))
+        alerts.notify("b")
+        alerts.notify("c", key="k", every_seconds=60)
+        alerts.notify("d", key="k", every_seconds=60)        # same key within a minute: dropped
+        await asyncio.sleep(0)
+
+    alerts._last_sent.clear()
+    asyncio.run(go())
+    assert sent == ["b", "c"]
+
+
+def _server(monkeypatch, token):
+    monkeypatch.setattr(dashboard, "CONFIG", dataclasses.replace(CONFIG, dashboard_token=token))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), dashboard.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def _req(url, data=None, headers=None):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    try:
+        r = urllib.request.build_opener(NoRedirect).open(urllib.request.Request(url, data=data, headers=headers or {}))
+        return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+def test_login_form_and_controls(monkeypatch):
+    token = "phone_" + "y" * 20
+    server, base = _server(monkeypatch, token)
+    try:
+        for path in ("/healthz", "/manifest.webmanifest", "/icon.png"):     # no data, no login needed
+            assert _req(base + path)[0] == 200
+        code, _, body = _req(base + "/")
+        assert code == 401 and b'name="key"' in body
+        monkeypatch.setattr(dashboard.time, "sleep", lambda s: None)
+        assert _req(base + "/login", data=b"key=wrong")[0] == 401
+        code, headers, _ = _req(base + "/login", data=f"key={token}".encode())
+        assert code == 303 and headers["Location"] == "/"
+        cookie = {"Cookie": headers["Set-Cookie"].split(";")[0]}
+
+        # Controls need the cookie AND the X-Desk header.
+        assert _req(base + "/api/pause", data=b'{"on": true}', headers=cookie)[0] == 401
+        assert _req(base + f"/api/pause?key={token}", data=b'{"on": true}', headers={"X-Desk": "1"})[0] == 401
+        code, _, body = _req(base + "/api/pause", data=b'{"on": true}', headers={**cookie, "X-Desk": "1"})
+        assert code == 200 and json.loads(body) == {"paused": True} and loop.paused()
+        _req(base + "/api/pause", data=b'{"on": false}', headers={**cookie, "X-Desk": "1"})
+        assert not loop.paused()
+        assert _req(base + "/api/flatten", data=b"{}", headers={**cookie, "X-Desk": "1"})[0] == 200
+        assert loop.flatten_requested()
+        state = json.loads(_req(base + "/api/state", headers=cookie)[2])
+        assert state["flatten_pending"] is True and token not in json.dumps(state)
+    finally:
+        server.shutdown()
+        Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)

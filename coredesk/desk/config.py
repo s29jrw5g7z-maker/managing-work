@@ -28,6 +28,16 @@ def _int(name: str, default: int) -> int:
     return int(raw) if raw not in (None, "") else default
 
 
+def on_railway() -> bool:
+    return bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_ENVIRONMENT_NAME"))
+
+
+def _data_path(name: str) -> str:
+    """Files live on the Railway volume when one is attached, else in data/."""
+    base = os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or "data"
+    return os.path.join(base, name)
+
+
 @dataclass(frozen=True)
 class Config:
     # --- Mode ---
@@ -45,7 +55,9 @@ class Config:
     rugcheck_api_key: str | None = field(default_factory=lambda: os.getenv("RUGCHECK_API_KEY"))
 
     # --- Dashboard ---
-    dashboard_host: str = field(default_factory=lambda: os.getenv("DASHBOARD_HOST", "127.0.0.1"))
+    # On Railway the dashboard must listen on all interfaces; DASHBOARD_TOKEN then guards it.
+    dashboard_host: str = field(default_factory=lambda: os.getenv(
+        "DASHBOARD_HOST", "0.0.0.0" if on_railway() else "127.0.0.1"))
     dashboard_port: int = field(default_factory=lambda: _int("PORT", _int("DASHBOARD_PORT", 8788)))
     # Required when the dashboard listens beyond this machine (VPS, phone). Never shown on the page.
     dashboard_token: str | None = field(default_factory=lambda: os.getenv("DASHBOARD_TOKEN") or None)
@@ -102,8 +114,13 @@ class Config:
         default_factory=lambda: _float("GECKOTERMINAL_MIN_INTERVAL_SECONDS", 6.5))
 
     # --- Files ---
-    db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", "data/coredesk.db"))
-    flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", "data/FLATTEN"))
+    db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", _data_path("coredesk.db")))
+    flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", _data_path("FLATTEN")))
+    pause_flag_path: str = field(default_factory=lambda: os.getenv("PAUSE_FLAG_PATH", _data_path("PAUSE")))
+
+    # --- Push notifications to the phone via the ntfy app (optional) ---
+    ntfy_topic: str | None = field(default_factory=lambda: os.getenv("NTFY_TOPIC") or None)
+    ntfy_server: str = field(default_factory=lambda: os.getenv("NTFY_SERVER", "https://ntfy.sh"))
     denylist_path: str = field(default_factory=lambda: os.getenv("DENYLIST_PATH", "config/deployer_denylist.txt"))
     copy_wallets_path: str = field(default_factory=lambda: os.getenv("COPY_WALLETS_PATH", "config/copy_wallets.txt"))
 

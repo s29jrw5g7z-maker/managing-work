@@ -46,8 +46,14 @@ def main() -> None:
             missing = CONFIG.require_live_prerequisites()
             if missing:
                 raise SystemExit(f"LIVE_TRADING=true maar dit ontbreekt: {missing}")
-            if not a.yes and input("LIVE: echte transacties met echt geld. Typ 'yes': ").strip().lower() != "yes":
-                raise SystemExit("gestopt")
+            if not a.yes:
+                try:
+                    answer = input("LIVE: echte transacties met echt geld. Typ 'yes': ")
+                except EOFError:  # no keyboard (Railway): live needs an explicit --yes in the start command
+                    raise SystemExit("LIVE_TRADING=true zonder toetsenbord: zet --yes in het startcommando "
+                                     "als je echt live wilt. Gestopt.") from None
+                if answer.strip().lower() != "yes":
+                    raise SystemExit("gestopt")
         if a.dashboard:
             import threading
 

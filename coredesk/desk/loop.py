@@ -8,7 +8,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import agents, core, db, executor, guard, risk, scout
+from . import agents, alerts, core, db, executor, guard, risk, scout
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -19,8 +19,14 @@ def flatten_requested() -> bool:
     return Path(CONFIG.flatten_flag_path).exists()
 
 
+def paused() -> bool:
+    return Path(CONFIG.pause_flag_path).exists()
+
+
 def kill_switch() -> str | None:
     """Reason no new buy may happen right now, or None."""
+    if paused():
+        return "gepauzeerd vanaf het dashboard"
     if len(db.open_positions()) >= CONFIG.max_open_positions:
         return f"max {CONFIG.max_open_positions} open posities"
     if db.buys_in_last_hour() >= CONFIG.max_trades_per_hour:
@@ -72,6 +78,9 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         steps.append(f"Kill switch: {blocked}")
         _card(c, steps, "blocked", votes)
         db.log_event("kill", f"Koop ${c.symbol} geblokkeerd: {blocked}", c.mint, c.symbol)
+        if blocked != "al open":
+            alerts.notify(f"Kill switch: {blocked}. Geen nieuwe buys, exits lopen door.", key=f"kill:{blocked}",
+                          every_seconds=3600)
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "blocked", "why": blocked}
     try:
         res = await executor.buy(c, ev.get("round_trip_loss_pct"), agree=decision["agree"])
@@ -86,6 +95,8 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
     _card(c, steps, "bought", votes)
     db.log_event("buy", f"Gekocht ${c.symbol}: {decision['agree']}/{decision['of']} agents eens", c.mint, c.symbol,
                  {"size_sol": res["size_sol"], "mcap": c.market_cap_usd, "status": res["status"]})
+    alerts.notify(f"Gekocht ${c.symbol} ({decision['agree']}/{decision['of']} agents eens), "
+                  f"{res['size_sol']:.4f} SOL{' op papier' if res['status'] == 'simulated' else ''}")
     logger.info("BUY %s %s size=%.4f SOL (%s)", c.symbol, c.mint, res["size_sol"], res["status"])
     return {"mint": c.mint, "symbol": c.symbol, "outcome": "bought", "votes": votes}
 
@@ -93,7 +104,7 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
 async def scout_loop(queue: asyncio.Queue) -> None:
     last_prune = 0.0
     while True:
-        if not flatten_requested():
+        if not flatten_requested() and not paused():  # paused: no scanning, saves RPC credits
             try:
                 found = await scout.poll_once() + await scout.drain_migrations(queue)
             except Exception as exc:  # noqa: BLE001
@@ -121,7 +132,9 @@ async def risk_loop() -> None:
                 closed, left = await risk.flatten_all()
                 if left == 0:  # keep the flag while anything is still open, so it retries
                     Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)
-                db.log_event("kill", f"FLATTEN: {len(closed)} verkocht" + (f", {left} nog open" if left else ""))
+                text = f"FLATTEN: {len(closed)} verkocht" + (f", {left} nog open" if left else "")
+                db.log_event("kill", text)
+                alerts.notify(text, key="flatten", every_seconds=300)
             else:
                 for a in await risk.check_all():
                     logger.info("EXIT %s %s pnl=%.1f%%", a["symbol"], a["reason"], a["pnl_pct"])

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 
-from . import costs, db, executor
+from . import alerts, costs, db, executor
 from .config import CONFIG
 from .sources import dexscreener
 
@@ -26,6 +26,7 @@ def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
     db.log_exit(pos["mint"], pos["symbol"], reason, price or 0.0, pnl_pct, mode=mode, size_sol=size,
                 gross_pnl_sol=gross, costs_sol=trade_costs, net_pnl_sol=net)
     shown = net if net is not None else gross
+    alerts.notify(f"Verkocht ${pos['symbol']}: {shown:+.4f} SOL ({pnl_pct:+.1f}%, {REASON_NL.get(reason, reason)})")
     db.log_event("sell", f"Verkocht ${pos['symbol']} {shown:+.4f} SOL ({REASON_NL.get(reason, reason)})",
                  pos["mint"], pos["symbol"], {"pnl_pct": pnl_pct, "net_sol": net, "gross_sol": gross})
     return {"mint": pos["mint"], "symbol": pos["symbol"], "reason": reason, "pnl_pct": pnl_pct, "net_sol": net}
@@ -57,6 +58,8 @@ async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float)
         logger.warning("sell of %s failed (%s), position stays open", pos["mint"], res.get("status"))
         db.log_event("kill", f"Verkoop ${pos['symbol']} mislukt ({res.get('status')}), opnieuw volgende ronde",
                      pos["mint"], pos["symbol"])
+        alerts.notify(f"LET OP: verkoop ${pos['symbol']} mislukt ({res.get('status')}). De bot probeert het opnieuw.",
+                      key=f"sellfail:{pos['mint']}", every_seconds=1800)
         return None
     action = record_exit(pos, reason, price, pnl_pct)
     db.close_position(pos["mint"])

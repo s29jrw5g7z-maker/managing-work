@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
+import re
 import sqlite3
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import agents, db, loop, report
-from .config import CONFIG
+from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -29,11 +31,13 @@ MIN_TOKEN_LEN = 16
 def bind_problem(cfg=None) -> str | None:
     """Why the dashboard must not start with this config, or None."""
     cfg = cfg or CONFIG
+    if cfg.dashboard_token and not re.fullmatch(r"[A-Za-z0-9_-]+", cfg.dashboard_token):
+        return "DASHBOARD_TOKEN mag alleen letters, cijfers, - en _ bevatten."
     if cfg.dashboard_host in LOOPBACK:
         return None
     if not cfg.dashboard_token or len(cfg.dashboard_token) < MIN_TOKEN_LEN:
         return (f"DASHBOARD_HOST={cfg.dashboard_host} maakt het dashboard bereikbaar van buitenaf. "
-                f"Zet eerst DASHBOARD_TOKEN (minstens {MIN_TOKEN_LEN} tekens) in .env.")
+                f"Zet eerst DASHBOARD_TOKEN (minstens {MIN_TOKEN_LEN} tekens) in .env of bij Railway onder Variables.")
     return None
 
 
@@ -52,8 +56,12 @@ def connections() -> list[dict]:
         {"name": "GMGN/Birdeye (ALPHA, WHALE)", "ok": False, "note": "nog niet gebouwd; die 2 agents onthouden zich"},
         {"name": "PumpPortal, GeckoTerminal, DexScreener, RugCheck", "ok": True, "note": "gratis, geen key"},
         {"name": "Dashboard-wachtwoord (DASHBOARD_TOKEN)", "ok": bool(CONFIG.dashboard_token),
-         "note": "nodig als je dit op je telefoon via een VPS opent"},
-    ]
+         "note": "nodig als je dit op je telefoon opent"},
+        {"name": "Pushmeldingen (ntfy, NTFY_TOPIC)", "ok": bool(CONFIG.ntfy_topic),
+         "note": "optioneel: melding bij koop, verkoop en kill switch"},
+    ] + ([{"name": "Railway-volume (opslag)", "ok": bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),
+            "note": "gekoppeld" if os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
+            else "nodig: zonder volume zijn je trades weg na elke herstart"}] if on_railway() else [])
 
 
 def _rows(conn, sql, params=()):
@@ -146,6 +154,8 @@ def build_state() -> dict:
         "checking": now_checking, "latest": card(cards[0]) if cards else None,
         "done": [card(c) for c in cards[1:9]],
         "kill": loop.kill_switch(),
+        "paused": loop.paused(),
+        "flatten_pending": loop.flatten_requested(),
         "connections": connections(),
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
@@ -161,55 +171,146 @@ def build_state() -> dict:
 PAGE = (Path(__file__).parent / "dashboard.html")
 
 
+STATIC = Path(__file__).parent / "static"
+LOGIN_PAGE = """<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Core Desk">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#05070a">
+<link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest"><title>Core Desk</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05070a;color:#e9eef4;
+font:16px -apple-system,system-ui,sans-serif}form{width:min(340px,88vw);display:grid;gap:12px}
+h1{font-size:22px;margin:0}p{color:#7d8794;font-size:13px;margin:0}
+input{font-size:17px;padding:14px;border-radius:14px;border:1px solid #1b222c;background:#0d1117;color:#e9eef4}
+button{font-size:17px;font-weight:700;padding:14px;border:0;border-radius:14px;background:#2ee88a;color:#05070a}
+.err{color:#ff4d6a}</style></head><body><form method="post" action="/login">
+<h1>Core Desk</h1><p>Vul je DASHBOARD_TOKEN in. Je telefoon onthoudt hem 30 dagen.</p>__ERR__
+<input type="text" name="username" value="core-desk" autocomplete="username" hidden>
+<input type="password" name="key" autocomplete="current-password" placeholder="Wachtwoord" required autofocus>
+<button type="submit">Inloggen</button></form></body></html>"""
+MANIFEST = {"name": "Core Desk", "short_name": "Core Desk", "start_url": "/", "display": "standalone",
+            "background_color": "#05070a", "theme_color": "#05070a",
+            "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}]}
+
+
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code: int, body: bytes, ctype: str) -> None:
+    server_version = "CoreDesk"
+    sys_version = ""
+
+    def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'")
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                         "img-src 'self'; frame-ancestors 'none'; form-action 'self'")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
-    def _authorized(self, query: dict) -> bool:
+    def _token_ok(self, given: str) -> bool:
         token = CONFIG.dashboard_token
-        if not token:
+        return bool(token) and hmac.compare_digest(given.encode(), token.encode())
+
+    def _cookie(self) -> str:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE:
+                return value
+        return ""
+
+    def _authorized(self, query: dict | None = None) -> bool:
+        if not CONFIG.dashboard_token:
             return True
-        given = (query.get("key") or [""])[0]
-        if not given:
-            for part in (self.headers.get("Cookie") or "").split(";"):
-                name, _, value = part.strip().partition("=")
-                if name == COOKIE:
-                    given = value
-        return hmac.compare_digest(given.encode(), token.encode())
+        given = ((query or {}).get("key") or [""])[0] or self._cookie()
+        return self._token_ok(given)
+
+    def _set_cookie_and_go_home(self, token: str) -> None:
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
+        self.send_response(303)
+        self.send_header("Set-Cookie", f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000{secure}")
+        self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _login_page(self, code: int = 401, error: str = "") -> None:
+        err = f'<p class="err">{error}</p>' if error else ""
+        self._send(code, LOGIN_PAGE.replace("__ERR__", err).encode(), "text/html; charset=utf-8")
+
+    def _form(self) -> dict:
+        length = min(int(self.headers.get("Content-Length") or 0), 4096)
+        return parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
 
     def do_GET(self):  # noqa: N802
         url = urlparse(self.path)
         path, query = url.path, parse_qs(url.query)
+        if path == "/healthz":
+            self._send(200, b"ok", "text/plain")
+            return
+        if path == "/manifest.webmanifest":
+            self._send(200, json.dumps(MANIFEST).encode(), "application/manifest+json")
+            return
+        if path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+            self._send(200, (STATIC / "icon.png").read_bytes(), "image/png")
+            return
         if not self._authorized(query):
-            self._send(401, "Geen toegang. Open de link met ?key=<je DASHBOARD_TOKEN>.".encode(),
-                       "text/plain; charset=utf-8")
+            if path.startswith("/api/"):
+                self._send(401, b'{"error": "login"}', "application/json")
+            else:
+                self._login_page(error="Verkeerde code." if "key" in query else "")
             return
         if "key" in query:  # remember it in a cookie and drop it from the address bar
-            self.send_response(303)
-            self.send_header("Set-Cookie", f"{COOKIE}={query['key'][0]}; HttpOnly; SameSite=Strict; Path=/; "
-                                           "Max-Age=2592000")
-            self.send_header("Location", path or "/")
-            self.end_headers()
+            self._set_cookie_and_go_home(query["key"][0])
             return
         if path in ("/", "/index.html"):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/state":
             try:
-                body = json.dumps(build_state(), default=str).encode()
-                self._send(200, body, "application/json")
+                self._send(200, json.dumps(build_state(), default=str).encode(), "application/json")
             except Exception as exc:  # noqa: BLE001
                 self._send(500, json.dumps({"error": type(exc).__name__}).encode(), "application/json")
         else:
             self._send(404, b"not found", "text/plain")
 
-    def log_message(self, *args):  # quiet
+    def do_POST(self):  # noqa: N802
+        path = urlparse(self.path).path
+        if path == "/login":
+            given = (self._form().get("key") or [""])[0]
+            if CONFIG.dashboard_token and self._token_ok(given):
+                self._set_cookie_and_go_home(given)
+            else:
+                time.sleep(1)  # slows down guessing
+                self._login_page(error="Verkeerde code.")
+            return
+        # Controls: cookie only (never ?key=), plus a header a cross-site form cannot send.
+        if not self._authorized() or self.headers.get("X-Desk") != "1":
+            self._send(401, b'{"error": "login"}', "application/json")
+            return
+        if path == "/api/pause":
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
+            flag = Path(CONFIG.pause_flag_path)
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            if body.get("on"):
+                flag.touch()
+                db.log_event("kill", "Gepauzeerd vanaf het dashboard: geen nieuwe buys, exits lopen door")
+            else:
+                flag.unlink(missing_ok=True)
+                db.log_event("info", "Hervat vanaf het dashboard")
+            self._send(200, json.dumps({"paused": flag.exists()}).encode(), "application/json")
+        elif path == "/api/flatten":
+            flag = Path(CONFIG.flatten_flag_path)
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.touch()
+            db.log_event("kill", "Alles verkopen gevraagd vanaf het dashboard")
+            self._send(200, b'{"flatten": true}', "application/json")
+        else:
+            self._send(404, b"not found", "text/plain")
+
+    def log_message(self, *args):  # quiet: request lines can carry ?key=
         pass
 
 
