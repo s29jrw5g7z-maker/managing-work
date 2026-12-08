@@ -36,6 +36,10 @@ def main() -> None:
     # httpx logs every request URL at INFO; a Helius URL carries the API key, so keep those out of the logs.
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    # Tracing: a no-op unless Railway has injected the OTLP variables. Set up
+    # before any httpx client or sqlite connection so their spans are captured.
+    from desk import tracing
+    tracing.setup()
     p = argparse.ArgumentParser(description="Core Desk")
     p.add_argument("command", choices=["run", "scan-once", "flatten", "dashboard", "report"])
     p.add_argument("--dashboard", action="store_true", help="with run: also serve the dashboard")

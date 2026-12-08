@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, loop, report
+from . import agents, db, helius, loop, report, tracing
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -248,6 +248,10 @@ class Handler(BaseHTTPRequestHandler):
         return parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
 
     def do_GET(self):  # noqa: N802
+        with tracing.server_span("GET", urlparse(self.path).path, self.headers):
+            self._do_GET()
+
+    def _do_GET(self):
         url = urlparse(self.path)
         path, query = url.path, parse_qs(url.query)
         if path == "/healthz":
@@ -279,6 +283,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self):  # noqa: N802
+        with tracing.server_span("POST", urlparse(self.path).path, self.headers):
+            self._do_POST()
+
+    def _do_POST(self):
         path = urlparse(self.path).path
         if path == "/login":
             given = (self._form().get("key") or [""])[0]
