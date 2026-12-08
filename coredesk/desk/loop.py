@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 
 from . import agents, core, db, executor, guard, risk, scout
@@ -90,6 +91,7 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
 
 
 async def scout_loop(queue: asyncio.Queue) -> None:
+    last_prune = 0.0
     while True:
         if not flatten_requested():
             try:
@@ -97,7 +99,10 @@ async def scout_loop(queue: asyncio.Queue) -> None:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("scout pass failed: %s", exc)
                 found = []
-            fresh = [c for c in found if not skip(c.mint)]
+            if time.time() - last_prune > 3600:
+                db.prune()
+                last_prune = time.time()
+            fresh = list({c.mint: c for c in found if not skip(c.mint)}.values())
             if fresh:
                 db.log_event("found", f"{len(fresh)} nieuwe coins in het venster", data={"n": len(fresh)})
             for c in fresh:
@@ -105,7 +110,7 @@ async def scout_loop(queue: asyncio.Queue) -> None:
                     await evaluate(c)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("evaluate failed on %s: %s", c.mint, exc)
-                    db.log_decision(c.mint, "loop", "error", reason=f"{type(exc).__name__}: {exc}")
+                    db.log_decision(c.mint, "loop", "error", reason=f"{type(exc).__name__}: {exc}".splitlines()[0][:200])
         await asyncio.sleep(CONFIG.scout_poll_seconds)
 
 
@@ -113,9 +118,10 @@ async def risk_loop() -> None:
     while True:
         try:
             if flatten_requested():
-                closed = await risk.flatten_all()
-                Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)
-                db.log_event("kill", f"FLATTEN: {len(closed)} positie(s) verkocht")
+                closed, left = await risk.flatten_all()
+                if left == 0:  # keep the flag while anything is still open, so it retries
+                    Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)
+                db.log_event("kill", f"FLATTEN: {len(closed)} verkocht" + (f", {left} nog open" if left else ""))
             else:
                 for a in await risk.check_all():
                     logger.info("EXIT %s %s pnl=%.1f%%", a["symbol"], a["reason"], a["pnl_pct"])

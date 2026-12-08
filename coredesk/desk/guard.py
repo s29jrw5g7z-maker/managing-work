@@ -7,7 +7,6 @@ Returns evidence plus a list of steps the dashboard shows on the coin card
 ("Gevonden -> Rug check -> ...")."""
 from __future__ import annotations
 
-import asyncio
 import logging
 from pathlib import Path
 
@@ -58,7 +57,6 @@ async def round_trip_loss_pct(mint: str) -> float:
         tokens = int(buy.get("outAmount") or 0)
         if tokens <= 0 or not buy.get("routePlan"):
             raise Reject("no_buy_route", "Jupiter returned no route")
-        await asyncio.sleep(1.1 if CONFIG.jupiter_api_key else 2.1)  # keyless Jupiter: ~0.5 req/s
         sell = await jupiter.get_quote(mint, jupiter.SOL_MINT, tokens)
         sol_back = int(sell.get("outAmount") or 0)
     except Reject:
@@ -95,6 +93,8 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     ev: dict = {}
 
     # 1. Market numbers already fetched by discovery.
+    if not c.price_usd:
+        raise Reject("price_unknown", "no USD price for the pair")
     if c.liquidity_usd is None or c.liquidity_usd < CONFIG.min_liquidity_usd:
         raise Reject("min_liquidity", f"liquidity ${c.liquidity_usd}")
     if c.volume_h24_usd is None or c.volume_h24_usd < CONFIG.min_volume_h24_usd:
@@ -147,8 +147,10 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     if c.pool_address:
         exclude.add(c.pool_address)
     holders = await rpc.get_largest_holders(c.mint, exclude_owners=exclude)
-    largest = float(holders[0]["amount"]) / supply * 100 if holders else 0.0
-    top10 = sum(float(h["amount"]) for h in holders[:10]) / supply * 100 if holders else 0.0
+    if not holders:
+        raise Reject("holders_unknown", "RPC returned no holders outside the pools")
+    largest = float(holders[0]["amount"]) / supply * 100
+    top10 = sum(float(h["amount"]) for h in holders[:10]) / supply * 100
     if largest > CONFIG.max_single_holder_pct:
         raise Reject("single_holder", f"largest holder {largest:.1f}%")
     if top10 > CONFIG.max_top10_holder_pct:

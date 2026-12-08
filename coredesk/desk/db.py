@@ -208,7 +208,7 @@ def recently_checked(mint: str, within_seconds: float) -> bool:
 
 def buys_in_last_hour() -> int:
     with connect() as conn:
-        row = conn.execute("SELECT COUNT(*) FROM orders WHERE side='buy' AND status IN ('filled','simulated') "
+        row = conn.execute("SELECT COUNT(*) FROM orders WHERE side='buy' AND status IN ('filled','simulated','Success') "
                            "AND ts > ?", (time.time() - 3600,)).fetchone()
         return row[0] if row else 0
 
@@ -221,3 +221,12 @@ def net_pnl_today_sol() -> float:
         row = conn.execute("SELECT COALESCE(SUM(COALESCE(net_pnl_sol, gross_pnl_sol)), 0) FROM exits WHERE ts > ?",
                            (midnight,)).fetchone()
         return row[0] if row else 0.0
+
+
+def prune(scan_days: float = 3, event_days: float = 14) -> None:
+    """Scans and the event feed are only for the dashboard; trades, votes
+    and decisions are kept for the report."""
+    now = time.time()
+    with connect() as conn:
+        conn.execute("DELETE FROM scans WHERE ts < ?", (now - scan_days * 86400,))
+        conn.execute("DELETE FROM events WHERE ts < ?", (now - event_days * 86400,))

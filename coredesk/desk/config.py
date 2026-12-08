@@ -47,6 +47,8 @@ class Config:
     # --- Dashboard ---
     dashboard_host: str = field(default_factory=lambda: os.getenv("DASHBOARD_HOST", "127.0.0.1"))
     dashboard_port: int = field(default_factory=lambda: _int("PORT", _int("DASHBOARD_PORT", 8788)))
+    # Required when the dashboard listens beyond this machine (VPS, phone). Never shown on the page.
+    dashboard_token: str | None = field(default_factory=lambda: os.getenv("DASHBOARD_TOKEN") or None)
 
     # --- STREAM window (which pairs are looked at at all) ---
     min_age_seconds: int = field(default_factory=lambda: _int("MIN_AGE_SECONDS", 15 * 60))

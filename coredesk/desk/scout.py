@@ -18,6 +18,17 @@ logger = logging.getLogger("desk.scout")
 # mint -> rank (1 = hottest) from the last GeckoTerminal trending pass. Read by RANK.
 TRENDING_RANK: dict[str, int] = {}
 
+# Migrated mints arrive at age ~0, below the minimum age. They wait here and
+# are re-checked until they enter the window or grow too old.
+# mint -> [first_seen_ts, last_checked_ts]
+PENDING: dict[str, list[float]] = {}
+PENDING_MAX = 1000
+PENDING_RECHECK_SECONDS = 300
+PENDING_GIVE_UP_SECONDS = 6 * 3600
+
+# Log a scan row at most once per mint per cooldown, not every pass.
+_last_logged: dict[str, float] = {}
+
 
 def build_candidate(mint: str, source: str, pair: dict) -> Candidate | None:
     base = pair.get("baseToken", {})
@@ -68,8 +79,11 @@ async def enrich(mints: list[str], source: str) -> list[Candidate]:
         cand = build_candidate(mint, source, best) if best else None
         if cand is None:
             continue
-        db.log_scan(cand.mint, cand.symbol, source, cand.age_seconds, cand.market_cap_usd,
-                    cand.liquidity_usd, cand.to_snapshot())
+        now = time.time()
+        if now - _last_logged.get(mint, 0.0) >= CONFIG.reject_cooldown_seconds:
+            _last_logged[mint] = now
+            db.log_scan(cand.mint, cand.symbol, source, cand.age_seconds, cand.market_cap_usd,
+                        cand.liquidity_usd, cand.to_snapshot())
         if in_window(cand):
             out.append(cand)
     return out
@@ -101,10 +115,28 @@ async def poll_once() -> list[Candidate]:
     return await enrich(mints, "geckoterminal")
 
 
-async def drain_migrations(queue: asyncio.Queue, max_items: int = 50) -> list[Candidate]:
-    mints = []
-    while not queue.empty() and len(mints) < max_items:
+def due_migrations(now: float, max_items: int = 60) -> list[str]:
+    """Pending mints old enough to look at again; drops those that waited too long."""
+    for mint, (first, _) in list(PENDING.items()):
+        if now - first > PENDING_GIVE_UP_SECONDS:
+            del PENDING[mint]
+    due = [m for m, (first, last) in PENDING.items()
+           if now - first >= CONFIG.min_age_seconds and now - last >= PENDING_RECHECK_SECONDS]
+    return due[:max_items]
+
+
+async def drain_migrations(queue: asyncio.Queue) -> list[Candidate]:
+    now = time.time()
+    while not queue.empty():
         mint = queue.get_nowait().get("mint")
-        if mint:
-            mints.append(mint)
-    return await enrich(list(dict.fromkeys(mints)), "pumpportal_migration")
+        if mint and mint not in PENDING:
+            PENDING[mint] = [now, 0.0]
+    while len(PENDING) > PENDING_MAX:  # dicts keep insertion order: drop the oldest
+        del PENDING[next(iter(PENDING))]
+    due = due_migrations(now)
+    for mint in due:
+        PENDING[mint][1] = now
+    found = await enrich(due, "pumpportal_migration")
+    for c in found:  # in the window: hand over once, the cooldown takes it from here
+        PENDING.pop(c.mint, None)
+    return found

@@ -9,17 +9,32 @@ or RPC URL is ever sent to the page, only whether something is linked.
 Binds to 127.0.0.1 unless DASHBOARD_HOST says otherwise."""
 from __future__ import annotations
 
+import hmac
 import json
 import sqlite3
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import agents, db, loop, report
 from .config import CONFIG
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+COOKIE = "desk_key"
+MIN_TOKEN_LEN = 16
+
+
+def bind_problem(cfg=None) -> str | None:
+    """Why the dashboard must not start with this config, or None."""
+    cfg = cfg or CONFIG
+    if cfg.dashboard_host in LOOPBACK:
+        return None
+    if not cfg.dashboard_token or len(cfg.dashboard_token) < MIN_TOKEN_LEN:
+        return (f"DASHBOARD_HOST={cfg.dashboard_host} maakt het dashboard bereikbaar van buitenaf. "
+                f"Zet eerst DASHBOARD_TOKEN (minstens {MIN_TOKEN_LEN} tekens) in .env.")
+    return None
 
 
 def connections() -> list[dict]:
@@ -36,6 +51,8 @@ def connections() -> list[dict]:
         {"name": "Copy-wallets (COPY)", "ok": copy_n > 0, "note": f"{copy_n} wallets in config/copy_wallets.txt"},
         {"name": "GMGN/Birdeye (ALPHA, WHALE)", "ok": False, "note": "nog niet gebouwd; die 2 agents onthouden zich"},
         {"name": "PumpPortal, GeckoTerminal, DexScreener, RugCheck", "ok": True, "note": "gratis, geen key"},
+        {"name": "Dashboard-wachtwoord (DASHBOARD_TOKEN)", "ok": bool(CONFIG.dashboard_token),
+         "note": "nodig als je dit op je telefoon via een VPS opent"},
     ]
 
 
@@ -155,8 +172,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _authorized(self, query: dict) -> bool:
+        token = CONFIG.dashboard_token
+        if not token:
+            return True
+        given = (query.get("key") or [""])[0]
+        if not given:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                name, _, value = part.strip().partition("=")
+                if name == COOKIE:
+                    given = value
+        return hmac.compare_digest(given.encode(), token.encode())
+
     def do_GET(self):  # noqa: N802
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path, query = url.path, parse_qs(url.query)
+        if not self._authorized(query):
+            self._send(401, "Geen toegang. Open de link met ?key=<je DASHBOARD_TOKEN>.".encode(),
+                       "text/plain; charset=utf-8")
+            return
+        if "key" in query:  # remember it in a cookie and drop it from the address bar
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"{COOKIE}={query['key'][0]}; HttpOnly; SameSite=Strict; Path=/; "
+                                           "Max-Age=2592000")
+            self.send_header("Location", path or "/")
+            self.end_headers()
+            return
         if path in ("/", "/index.html"):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/state":
@@ -173,6 +214,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve() -> None:
+    problem = bind_problem()
+    if problem:
+        raise SystemExit(problem)
     db.init_db()
     server = ThreadingHTTPServer((CONFIG.dashboard_host, CONFIG.dashboard_port), Handler)
     print(f"dashboard on http://{CONFIG.dashboard_host}:{CONFIG.dashboard_port}")

@@ -42,6 +42,27 @@ def exit_reason(entry: float, peak: float, price: float, armed: bool) -> tuple[s
     return None, armed
 
 
+SOLD = {"simulated", "Success", "filled"}
+
+
+async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float) -> dict | None:
+    """Sells, and only records the exit and closes the position when the sell
+    went through. A failed live sell keeps the position open, so the next
+    cycle tries again instead of forgetting tokens still in the wallet."""
+    try:
+        res = await executor.sell(pos["mint"], pos["size_sol"], price, reason)
+    except Exception as exc:  # noqa: BLE001
+        res = {"status": f"error {type(exc).__name__}"}
+    if res.get("status") not in SOLD:
+        logger.warning("sell of %s failed (%s), position stays open", pos["mint"], res.get("status"))
+        db.log_event("kill", f"Verkoop ${pos['symbol']} mislukt ({res.get('status')}), opnieuw volgende ronde",
+                     pos["mint"], pos["symbol"])
+        return None
+    action = record_exit(pos, reason, price, pnl_pct)
+    db.close_position(pos["mint"])
+    return action
+
+
 async def check_all() -> list[dict]:
     positions = db.open_positions()
     if not positions:
@@ -61,16 +82,16 @@ async def check_all() -> list[dict]:
         entry = pos["entry_price_usd"] or price
         peak = max(pos["peak_price_usd"] or entry, price)
         reason, armed = exit_reason(entry, peak, price, bool(pos["trailing_armed"]))
+        db.update_position(pos["mint"], peak, price, armed)
         if reason:
-            await executor.sell(pos["mint"], pos["size_sol"], price, reason)
-            actions.append(record_exit(pos, reason, price, (price - entry) / entry * 100 if entry else 0.0))
-            db.close_position(pos["mint"])
-        else:
-            db.update_position(pos["mint"], peak, price, armed)
+            action = await _sell_and_close(pos, reason, price, (price - entry) / entry * 100 if entry else 0.0)
+            if action:
+                actions.append(action)
     return actions
 
 
-async def flatten_all(reason: str = "manual_flatten") -> list[dict]:
+async def flatten_all(reason: str = "manual_flatten") -> tuple[list[dict], int]:
+    """Sells every open position. Returns (closed, still_open)."""
     actions = []
     for pos in db.open_positions():
         try:
@@ -78,9 +99,10 @@ async def flatten_all(reason: str = "manual_flatten") -> list[dict]:
             price = float(best["priceUsd"]) if best and best.get("priceUsd") else None
         except Exception:  # noqa: BLE001
             price = None
+        price = price or pos["last_price_usd"]  # last known price beats recording a fake 0%
         entry = pos["entry_price_usd"] or price or 0.0
         pnl = (price - entry) / entry * 100 if price and entry else 0.0
-        await executor.sell(pos["mint"], pos["size_sol"], price, reason)
-        actions.append(record_exit(pos, reason, price, pnl))
-        db.close_position(pos["mint"])
-    return actions
+        action = await _sell_and_close(pos, reason, price, pnl)
+        if action:
+            actions.append(action)
+    return actions, len(db.open_positions())

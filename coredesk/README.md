@@ -45,6 +45,8 @@ python main.py report                      # nachtrapport na kosten
 python main.py flatten                     # alles verkopen
 ```
 
+**Op je iPhone kijken (VPS):** zet in `.env` `DASHBOARD_HOST=0.0.0.0` en een `DASHBOARD_TOKEN` (maak er een met `python3 -c "import secrets; print(secrets.token_urlsafe(24))"`). Open dan één keer `http://<server>:8788/?key=<token>`; je telefoon onthoudt het. Zonder token weigert de bot het dashboard naar buiten open te zetten. Nog veiliger is Tailscale, zodat het dashboard helemaal niet op internet staat.
+
 Tests (geen netwerk, geen keys): `pip install -r requirements-dev.txt && python -m pytest -q tests`
 
 ## Wat er gekoppeld moet worden
@@ -57,6 +59,7 @@ Tests (geen netwerk, geen keys): `pip install -r requirements-dev.txt && python 
 | Jupiter API key (`JUPITER_API_KEY`) | live handelen, sneller quoten | pas bij live |
 | Burner wallet (`SOLANA_PRIVATE_KEY`) | live tekenen | pas bij live, nooit in chat |
 | Wallets om te volgen (`config/copy_wallets.txt`) | COPY-agent | optioneel |
+| `DASHBOARD_TOKEN` | dashboard op je telefoon via een VPS | ja, als je het van buitenaf opent |
 | GMGN- of Birdeye-key | ALPHA en WHALE | nog niet gebouwd |
 
 Phantom kan niet zonder jou tekenen. De bot tekent alleen lokaal in `desk/wallet.py` met een burner. Gebruik geen custodial bots en geen code van onbekende GitHub-links.

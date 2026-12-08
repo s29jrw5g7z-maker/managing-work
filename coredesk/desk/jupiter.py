@@ -4,7 +4,9 @@ retired. We use /swap/v2/order to get a quote+unsigned tx, sign locally in
 wallet.py, and POST the signed tx to /swap/v2/execute."""
 from __future__ import annotations
 
+import asyncio
 import base64
+import time
 
 import httpx
 
@@ -12,6 +14,23 @@ from .config import CONFIG
 
 BASE = "https://api.jup.ag"
 SOL_MINT = "So11111111111111111111111111111111111111112"
+
+
+_lock = asyncio.Lock()
+_last_call = 0.0
+
+
+async def _throttle() -> None:
+    """Keyless Jupiter allows about one request per two seconds, with a key
+    about one per second. Every call waits its turn here, so back-to-back
+    coins never trip a 429 (which the guard would treat as a reject)."""
+    global _last_call
+    async with _lock:
+        interval = 1.1 if CONFIG.jupiter_api_key else 2.1
+        wait = interval - (time.monotonic() - _last_call)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _last_call = time.monotonic()
 
 
 def _headers() -> dict:
@@ -32,6 +51,7 @@ async def get_order(input_mint: str, output_mint: str, amount_lamports: int,
         "taker": taker_pubkey,
         "slippageBps": slippage_bps,
     }
+    await _throttle()
     async with httpx.AsyncClient() as client:
         resp = await client.get(f"{BASE}/swap/v2/order", params=params, headers=_headers(), timeout=20)
         resp.raise_for_status()
@@ -43,6 +63,7 @@ async def get_quote(input_mint: str, output_mint: str, amount: int) -> dict:
     Used by the Filter to check that a token can be sold again. Raises on
     HTTP error; callers must fail closed."""
     params = {"inputMint": input_mint, "outputMint": output_mint, "amount": amount}
+    await _throttle()
     async with httpx.AsyncClient() as client:
         resp = await client.get(f"{BASE}/swap/v2/order", params=params, headers=_headers(), timeout=20)
         resp.raise_for_status()
@@ -50,6 +71,7 @@ async def get_quote(input_mint: str, output_mint: str, amount: int) -> dict:
 
 
 async def execute_signed(signed_tx_b64: str, request_id: str) -> dict:
+    await _throttle()
     async with httpx.AsyncClient() as client:
         resp = await client.post(
             f"{BASE}/swap/v2/execute",

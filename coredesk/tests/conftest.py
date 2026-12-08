@@ -94,17 +94,11 @@ def fakes(monkeypatch):
                                 {"outAmount": str(int(amount * 0 + 78_000_000)), "routePlan": [{}]}]
         return q[0] if i == jupiter.SOL_MINT else q[1]
 
-    async def no_sleep(_):
-        return None
-
     monkeypatch.setattr(rpc, "get_mint_authorities", fake_auth)
     monkeypatch.setattr(rpc, "get_largest_holders", fake_holders)
     monkeypatch.setattr(rpc, "get_token_balance_raw", fake_balance)
     monkeypatch.setattr(rugcheck, "get_report", fake_report)
     monkeypatch.setattr(jupiter, "get_quote", fake_quote)
-    import desk.guard
-
-    monkeypatch.setattr(desk.guard.asyncio, "sleep", no_sleep)
     return state
 
 

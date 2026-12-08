@@ -53,6 +53,8 @@ def main() -> None:
 
             from desk import dashboard
 
+            if dashboard.bind_problem():
+                raise SystemExit(dashboard.bind_problem())
             threading.Thread(target=dashboard.serve, daemon=True).start()
         from desk import loop
 
