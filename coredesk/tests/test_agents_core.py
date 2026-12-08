@@ -138,3 +138,19 @@ def test_no_key_means_rules_alone(good):
 def test_feed_needs_clear_buy_pressure(good):
     assert votes(dataclasses.replace(good, buys_h1=1293, sells_h1=1272))["FEED"]["vote"] == "abstain"
     assert votes(dataclasses.replace(good, buys_h1=0, sells_h1=0))["FEED"]["vote"] == "abstain"
+
+
+def test_helius_counts_swaps_paid_in_native_sol():
+    from desk import helius
+    mint, payer = "CoinMint", "Trader"
+    buy = {"feePayer": payer, "tokenTransfers": [{"mint": mint, "toUserAccount": payer, "fromUserAccount": "Pool",
+                                                  "rawTokenAmount": 1000}],
+           "nativeTransfers": [{"fromUserAccount": payer, "toUserAccount": "Pool", "amount": 2_500_000_000}]}
+    sell = {"feePayer": payer, "tokenTransfers": [{"mint": mint, "fromUserAccount": payer, "toUserAccount": "Pool",
+                                                   "rawTokenAmount": 1000}],
+            "accountData": [{"account": payer, "nativeBalanceChange": 1_200_000_000}]}
+    dust = {"feePayer": payer, "tokenTransfers": [{"mint": mint, "toUserAccount": payer, "rawTokenAmount": 5}],
+            "accountData": [{"account": payer, "nativeBalanceChange": -5000}]}  # airdrop: only the fee
+    assert helius._side(buy, mint) == ("buy", payer, 2.5)
+    assert helius._side(sell, mint) == ("sell", payer, 1.2)
+    assert helius._side(dust, mint) is None

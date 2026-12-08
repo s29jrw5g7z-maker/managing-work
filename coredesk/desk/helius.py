@@ -16,6 +16,7 @@ from .config import CONFIG
 BASE = "https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history"
 WSOL = "So11111111111111111111111111111111111111112"
 LAMPORTS = 1_000_000_000
+MIN_SWAP_SOL = 0.001  # below this it is dust or rent, not a trade
 
 
 class HeliusError(RuntimeError):
@@ -73,11 +74,32 @@ def _side(tx: dict, mint: str) -> tuple[str, str, float] | None:
                 sol_out += amt / LAMPORTS
             if t.get("toUserAccount") == payer:
                 sol_in += amt / LAMPORTS
-    if got and not sent and sol_out > 0:
+    if (got and not sent and sol_out <= 0) or (sent and not got and sol_in <= 0):
+        # Paid or paid out in native SOL (PumpSwap, many bots): no wSOL transfer.
+        n_out, n_in = _native(tx, payer)
+        sol_out = sol_out or n_out
+        sol_in = sol_in or n_in
+    if got and not sent and sol_out >= MIN_SWAP_SOL:
         return "buy", payer, sol_out
-    if sent and not got and sol_in > 0:
+    if sent and not got and sol_in >= MIN_SWAP_SOL:
         return "sell", payer, sol_in
     return None  # arbitrage, liquidity, non-SOL pair or unparsed: not counted
+
+
+def _native(tx: dict, payer: str) -> tuple[float, float]:
+    """(SOL out, SOL in) for the payer in native SOL: from nativeTransfers, else
+    from the payer's balance change (which includes the fee, so it is a ceiling)."""
+    out = sum((t.get("amount") or 0) for t in tx.get("nativeTransfers") or []
+              if t.get("fromUserAccount") == payer and t.get("toUserAccount") != payer) / LAMPORTS
+    into = sum((t.get("amount") or 0) for t in tx.get("nativeTransfers") or []
+               if t.get("toUserAccount") == payer and t.get("fromUserAccount") != payer) / LAMPORTS
+    if out or into:
+        return out, into
+    for a in tx.get("accountData") or []:
+        if a.get("account") == payer:
+            change = (a.get("nativeBalanceChange") or 0) / LAMPORTS
+            return (-change, 0.0) if change < 0 else (0.0, change)
+    return 0.0, 0.0
 
 
 def flow_from(results: list[dict], mint: str) -> Flow:

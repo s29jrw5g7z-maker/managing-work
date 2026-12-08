@@ -154,7 +154,7 @@ def hold(ev: dict) -> dict:
         return vote("HOLD", "abstain", "geen holderdata")
     note = f"top10 {top10:.0f}%, grootste {largest:.1f}%"
     # The guard already rejected anything above the caps; HOLD only says yes when it is clearly spread.
-    if top10 <= CONFIG.max_top10_holder_pct * 0.6 and largest <= CONFIG.max_single_holder_pct * 0.5:
+    if top10 <= CONFIG.max_top10_holder_pct * 0.75 and largest <= CONFIG.max_single_holder_pct * 0.5:
         return vote("HOLD", "yes", note)
     return vote("HOLD", "abstain", note)
 

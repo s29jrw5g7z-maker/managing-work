@@ -9,6 +9,7 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 - **"Fout bij controle" (RPC 429) meant a 15-minute ban** on a coin that might have been fine. RPC and RugCheck now retry a 429 twice. A failed check comes back after 30 seconds and still fails closed.
 - **Near-misses were dropped.** Coins just short on liquidity or volume, and coins that passed every safety check but got no agent majority, were never looked at again. Now they are rechecked: soft rejects after 5 minutes, no-buys after 90 seconds, for at most 2 hours. Every recheck runs the full guard.
 - **The burner wallet was also used by hand** (0.1 SOL Jupiter trades). That muddies the desk balance against the wallet. Use a separate wallet for manual trades.
+- **ALPHA and WHALE saw almost no swaps** ($RUMORS: 1 swap counted while it had 39k trades a day). Swaps paid in native SOL (PumpSwap, most bots) were skipped because only wSOL transfers counted. `helius._side` now also reads nativeTransfers and the payer's balance change (2026-12-09).
 - **Two Claude sessions push to the same branch.** Always `git fetch` and merge before pushing, run the tests, then pin Railway to the merged commit.
 
 ## Went right
@@ -20,6 +21,7 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 ## Settings changed with the user's go-ahead
 - 2026-12-08: `MIN_LIQUIDITY_USD` 40000 → 25000 on Railway, after the user asked to "fix it as discussed" (more coins pass; small pools crash more often).
 - 2026-12-09: `POSITION_SIZE_PCT` 16 → 20 (0.1 SOL per trade) at the user's request. With 0.509 SOL and 0.02 reserve, four trades fit at once; a fifth buy fails for lack of SOL (fail closed).
+- 2026-12-09: after "Zet alle bots aan het werk": HOLD says yes up to 75% of the top-10 cap (was 60%), `WHALE_MIN_SOL` 5 → 3. Guard caps and the core rule (4 yes, 0 no) unchanged.
 - 2026-12-08: `NTFY_TOPIC` emptied, because the user wants alerts in the Core Desk dashboard, not ntfy. The dashboard shows a large card for every buy or sell, and "Eerste transactie!" for the first.
 
 ## How the bots learn
