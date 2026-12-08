@@ -127,6 +127,9 @@ async def evaluate_many(coins: list[Candidate]) -> None:
 
 async def scout_loop(queue: asyncio.Queue) -> None:
     last_prune = 0.0
+    restored = scout.load_pending()
+    if restored:
+        logger.info("waiting list restored: %d coins", restored)
     while True:
         if not flatten_requested() and not paused():  # paused: no scanning, saves RPC credits
             try:

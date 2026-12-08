@@ -12,7 +12,9 @@ while new pools are fetched every pass."""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import time
 from datetime import datetime
 
@@ -39,6 +41,11 @@ NEW_POOL_GIVE_UP_SECONDS = 2 * 3600
 DUE_PER_PASS = 150                      # 5 DexScreener calls of 30 mints
 MIGRATION = "pumpportal_migration"
 NEW_POOL = "geckoterminal_new"
+DEX = "dexscreener"
+DEX_EVERY_SECONDS = 60
+_dex_state = {"last": 0.0, "turn": 0}
+PENDING_SAVE_EVERY_SECONDS = 30
+_save_state = {"last": 0.0}
 
 NEW_POOLS_EVERY_SECONDS = 20
 TRENDING_EVERY_SECONDS = 60
@@ -176,7 +183,69 @@ async def poll_once(now: float | None = None) -> list[Candidate]:
 
 
 def _give_up_after(mint: str) -> float:
-    return NEW_POOL_GIVE_UP_SECONDS if PENDING_SOURCE.get(mint) == NEW_POOL else PENDING_GIVE_UP_SECONDS
+    return NEW_POOL_GIVE_UP_SECONDS if PENDING_SOURCE.get(mint) in (NEW_POOL, DEX) else PENDING_GIVE_UP_SECONDS
+
+
+async def poll_dexscreener(now: float | None = None) -> None:
+    """Once a minute, one DexScreener list (profiles, latest boosts, top boosts in
+    turn) into PENDING, due at once; too-young or out-of-window coins are simply
+    looked up again later like any pending mint."""
+    now = time.time() if now is None else now
+    if now - _dex_state["last"] < DEX_EVERY_SECONDS:
+        return
+    _dex_state["last"] = now
+    path = dexscreener.DISCOVERY_PATHS[_dex_state["turn"] % len(dexscreener.DISCOVERY_PATHS)]
+    _dex_state["turn"] += 1
+    try:
+        mints = await dexscreener.discovered_mints(path)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("dexscreener %s failed: %s", path, exc)
+        return
+    for mint in mints:
+        add_pending(mint, DEX, now - CONFIG.min_age_seconds)
+    _trim_pending()
+
+
+def _pending_path() -> str:
+    return os.path.join(os.path.dirname(CONFIG.db_path) or ".", "pending.json")
+
+
+def save_pending(now: float | None = None, force: bool = False) -> None:
+    """Keep the waiting list on disk (the Railway volume) so a restart does not
+    empty it. At most every PENDING_SAVE_EVERY_SECONDS; failures only log."""
+    now = time.time() if now is None else now
+    if not force and now - _save_state["last"] < PENDING_SAVE_EVERY_SECONDS:
+        return
+    _save_state["last"] = now
+    path = _pending_path()
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({m: [v[0], v[1], PENDING_SOURCE.get(m, MIGRATION)] for m, v in PENDING.items()}, f)
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.warning("could not save the waiting list: %s", exc)
+
+
+def load_pending() -> int:
+    """Restore the waiting list saved before a restart. Returns how many came back."""
+    try:
+        with open(_pending_path()) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    n = 0
+    for mint, v in (data.items() if isinstance(data, dict) else []):
+        try:
+            first, last, source = float(v[0]), float(v[1]), str(v[2])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if mint not in PENDING:
+            PENDING[mint] = [first, last]
+            PENDING_SOURCE[mint] = source
+            n += 1
+    _trim_pending()
+    return n
 
 
 def due_migrations(now: float, max_items: int = DUE_PER_PASS) -> list[str]:
@@ -194,6 +263,7 @@ def due_migrations(now: float, max_items: int = DUE_PER_PASS) -> list[str]:
 
 async def drain_migrations(queue: asyncio.Queue) -> list[Candidate]:
     now = time.time()
+    await poll_dexscreener(now)
     while not queue.empty():
         mint = queue.get_nowait().get("mint")
         if mint:
@@ -211,4 +281,5 @@ async def drain_migrations(queue: asyncio.Queue) -> list[Candidate]:
     for c in found:  # in the window: hand over once, the cooldown takes it from here
         PENDING.pop(c.mint, None)
         PENDING_SOURCE.pop(c.mint, None)
+    save_pending(now)
     return found
