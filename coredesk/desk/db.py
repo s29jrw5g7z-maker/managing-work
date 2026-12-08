@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS exits (
     costs_sol REAL,
     net_pnl_sol REAL
 );
+CREATE TABLE IF NOT EXISTS shadow (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    mint TEXT NOT NULL,
+    symbol TEXT,
+    reason TEXT NOT NULL,         -- guard rule code or core reason of the rejection
+    price_usd REAL,               -- price when it was rejected
+    resolved_ts REAL,             -- when the later price was read (or given up)
+    price_later_usd REAL,
+    change_pct REAL               -- NULL when resolved without a price (coin gone)
+);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
@@ -223,6 +234,32 @@ def net_pnl_today_sol() -> float:
         return row[0] if row else 0.0
 
 
+def log_shadow(mint: str, symbol: str, reason: str, price_usd: float | None, window_s: float = 7200) -> None:
+    """Remember a rejected coin's price so its later move can be measured.
+    One row per mint per window."""
+    if not price_usd or price_usd <= 0:
+        return
+    now = time.time()
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM shadow WHERE mint=? AND ts > ? LIMIT 1", (mint, now - window_s)).fetchone():
+            return
+        conn.execute("INSERT INTO shadow (ts, mint, symbol, reason, price_usd) VALUES (?,?,?,?,?)",
+                     (now, mint, symbol, reason[:60], price_usd))
+
+
+def shadow_due(older_than_s: float, limit: int = 60) -> list[sqlite3.Row]:
+    with connect() as conn:
+        conn.row_factory = sqlite3.Row
+        return conn.execute("SELECT * FROM shadow WHERE resolved_ts IS NULL AND ts < ? ORDER BY ts LIMIT ?",
+                            (time.time() - older_than_s, limit)).fetchall()
+
+
+def shadow_resolve(row_id: int, price_later: float | None, change_pct: float | None) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE shadow SET resolved_ts=?, price_later_usd=?, change_pct=? WHERE id=?",
+                     (time.time(), price_later, change_pct, row_id))
+
+
 def prune(scan_days: float = 3, event_days: float = 14) -> None:
     """Scans and the event feed are only for the dashboard; trades, votes
     and decisions are kept for the report."""
@@ -230,3 +267,4 @@ def prune(scan_days: float = 3, event_days: float = 14) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM scans WHERE ts < ?", (now - scan_days * 86400,))
         conn.execute("DELETE FROM events WHERE ts < ?", (now - event_days * 86400,))
+        conn.execute("DELETE FROM shadow WHERE ts < ?", (now - event_days * 86400,))

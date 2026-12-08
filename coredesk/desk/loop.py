@@ -8,7 +8,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import agents, alerts, core, db, executor, guard, risk, scout, walletbal
+from . import agents, alerts, core, db, executor, guard, risk, scout, shadow, walletbal
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -58,6 +58,7 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
     if ev is None:
         steps.append(f"Afgewezen: {why}")
         _card(c, steps, "reject")
+        shadow.record(c, why)
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "reject", "why": why}
 
     votes = await agents.run_all(c, ev)
@@ -71,6 +72,7 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         db.log_decision(c.mint, "core", "reject", reason=decision["why"], detail=decision)
         steps.append(f"Geen koop: {decision['why']}")
         _card(c, steps, "pass_no_buy", votes)
+        shadow.record(c, decision["why"])
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "no_buy", "why": decision["why"], "votes": votes}
 
     if dry_run:
@@ -193,4 +195,4 @@ async def run_forever() -> None:
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()
     await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue), walletbal.wallet_loop(),
-                         heartbeat_loop())
+                         heartbeat_loop(), shadow.shadow_loop())

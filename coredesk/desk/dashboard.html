@@ -168,6 +168,10 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
   <h3>Waarom geen koop <span class="sp"></span><span class="sub" id="rs-sub">laatste 24 uur</span></h3>
   <div class="glass reasons" id="reasons"></div>
 
+  <h3>Afgewezen: wat deden ze daarna? <span class="sp"></span><span class="sub">na ±2 uur, 7 dagen</span></h3>
+  <div class="glass reasons" id="missed"></div>
+  <div class="sub" style="padding:4px 16px 0">Alleen ter info: de filters veranderen hier niet door. Kleine aantallen zeggen weinig.</div>
+
   <h3>Bediening</h3>
   <div class="ctl">
     <button class="btn" id="b-pause">Pauze</button>
@@ -374,6 +378,10 @@ function render(st){
   const rmax=Math.max(1,...rl.map(x=>x.n));
   rl.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason)); rt.appendChild(el("span","mono sub",x.n+"×"));
     r0.appendChild(rt); const tr=el("div","tr"), f=el("i"); f.style.width=Math.max(3,x.n/rmax*100)+"%"; tr.appendChild(f); r0.appendChild(tr); rsn.appendChild(r0); });
+  const ms=$("missed"); clear(ms); const ml=st.missed||[];
+  if(!ml.length) ms.appendChild(el("div","empty","Nog geen afgewezen munten na 2 uur gemeten"));
+  ml.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason));
+    rt.appendChild(el("span","mono sub",`${x.n}× · +50%: ${x.up_pct}% · -50%/weg: ${x.down_pct}%`)); r0.appendChild(rt); ms.appendChild(r0); });
   $("sub").textContent=(st.paused?"gepauzeerd":(st.mode==="live"?"live":"papier"))+" · bijgewerkt "+new Date(st.now*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
   $("pulse").className="pulse"+(st.paused?" off":"");
 

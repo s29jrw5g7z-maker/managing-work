@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, loop, report, scout, tracing, walletbal
+from . import agents, db, helius, loop, report, scout, shadow, tracing, walletbal
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -79,7 +79,7 @@ REASON_NL = {
     "holders_unknown": "houders onbekend", "single_holder": "één houder te groot",
     "top10_holders": "top-10 houdt te veel", "creator_split": "verdeelde dev-wallets",
     "creator_unknown": "maker onbekend", "known_rug_deployer": "bekende rugger",
-    "dev_holder_pct": "dev houdt te veel", "bundles": "gebundelde wallets", "error": "fout bij controle",
+    "te_weinig_agents": "te weinig agents ja", "dev_holder_pct": "dev houdt te veel", "bundles": "gebundelde wallets", "error": "fout bij controle",
 }
 
 
@@ -137,6 +137,8 @@ def build_state() -> dict:
                                  "GROUP BY agent", (time.time() - 3600,))
         total_yes = _rows(conn, "SELECT COUNT(*) AS n FROM votes WHERE vote='yes'")
         scanned = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM scans")
+        shadow_rows = _rows(conn, "SELECT reason, resolved_ts, change_pct FROM shadow WHERE ts>?",
+                            (time.time() - 7 * 86400,))
         day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
                                 "ORDER BY id DESC LIMIT 3000", (time.time() - 86400,))
     finally:
@@ -211,6 +213,7 @@ def build_state() -> dict:
         "connections": connections(),
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": speed,
+        "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
                  | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("net_pnl_sol"),
