@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, loop, report, scout, tracing
+from . import agents, db, helius, loop, report, scout, tracing, walletbal
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -189,6 +189,7 @@ def build_state() -> dict:
     return {
         "now": time.time(),
         "mode": "live" if CONFIG.live_trading else "paper",
+        "wallet": walletbal.view(bal),
         "stack": stack, "balance": bal, "multiple": bal / stack if stack else 1.0,
         "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve,
         "scanned": scanned[0]["n"] if scanned else 0, "signals": total_yes[0]["n"] if total_yes else 0,
