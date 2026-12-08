@@ -36,6 +36,8 @@ class Config:
 
     # --- Keys / endpoints ---
     anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY"))
+    claude_model: str = field(default_factory=lambda: os.getenv("GROKBOT_CLAUDE_MODEL", "claude-opus-5-5"))
+    claude_effort: str = field(default_factory=lambda: os.getenv("GROKBOT_CLAUDE_EFFORT", "medium"))
     solana_private_key: str | None = field(default_factory=lambda: os.getenv("SOLANA_PRIVATE_KEY"))
     solana_rpc_url: str = field(
         default_factory=lambda: os.getenv("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com")

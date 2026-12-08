@@ -5,22 +5,40 @@ the cited field against the frozen snapshot directly. Any unrebutted
 objection vetoes the trade regardless of the Analyst's score."""
 from __future__ import annotations
 
-import json
 import logging
 
+from .. import llm
 from ..candidate import Candidate
 from ..config import CONFIG
 
 logger = logging.getLogger("grokbot.bear")
 
-MODEL = "claude-sonnet-5-5"
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "objections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "reason": {"type": "string"},
+                    "field": {"type": "string"},
+                    "threshold": {"type": "number"},
+                    "direction": {"type": "string", "enum": ["above", "below"]},
+                },
+                "required": ["reason", "field", "threshold", "direction"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["objections"],
+    "additionalProperties": False,
+}
 
 SYSTEM_PROMPT = """You are the Bear in a Solana memecoin trading desk's debate. Given a frozen \
 JSON snapshot of a token, raise exactly three skeptical, on-chain-grounded objections. \
 Each objection MUST cite one field present in the snapshot verbatim, a threshold, and a \
-direction. Respond with strict JSON: {"objections": [{"reason": "<why this is risky>", \
-"field": "<snapshot field name>", "threshold": <number>, "direction": "above"|"below"}, ...]} \
-with exactly 3 objections. Only use fields that appear in the snapshot. If a field is null, \
+direction ("above" or "below"). Return exactly 3 objections. Only use fields that appear in the snapshot. If a field is null, \
 do not cite it."""
 
 def _check_objection(obj: dict, snapshot: dict) -> bool:
@@ -53,22 +71,16 @@ async def run(candidate: Candidate, analyst_result: dict) -> dict:
     objections = None
 
     if CONFIG.anthropic_api_key:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(api_key=CONFIG.anthropic_api_key)
         try:
-            response = await client.messages.create(
-                model=MODEL,
-                max_tokens=600,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": json.dumps({
-                    "snapshot": snapshot, "analyst": analyst_result,
-                })}],
-            )
-            parsed = json.loads(response.content[0].text)
+            parsed = await llm.ask_json(SYSTEM_PROMPT, {"snapshot": snapshot, "analyst": analyst_result}, SCHEMA)
             objections = parsed.get("objections")
-        except Exception as exc:  # noqa: BLE001
+        except llm.LLMUnavailable as exc:
             logger.warning("bear LLM call failed for %s, using fallback objections: %s", candidate.mint, exc)
+        if objections is not None and len(objections) != 3:
+            # Fewer objections would mean fewer chances to veto: use the fixed three instead.
+            logger.warning("bear returned %d objections for %s, using fallback objections",
+                           len(objections), candidate.mint)
+            objections = None
 
     if not objections:
         objections = [
