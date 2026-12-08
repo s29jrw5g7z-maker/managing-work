@@ -48,7 +48,8 @@ def connections() -> list[dict]:
         {"name": "Eigen Solana RPC (bv. Helius)", "ok": rpc_host not in PUBLIC_RPC_HOSTS,
          "note": "nodig: publieke RPC geeft 429 op holder-checks" if rpc_host in PUBLIC_RPC_HOSTS else "gekoppeld"},
         {"name": "Anthropic API key (Claude veto)", "ok": bool(CONFIG.anthropic_api_key),
-         "note": "optioneel: Claude mag alleen blokkeren"},
+         "note": "gekoppeld: Claude kijkt mee en mag alleen blokkeren" if CONFIG.anthropic_api_key
+         else "optioneel: zet ANTHROPIC_API_KEY bij Railway onder Variables; Claude mag alleen blokkeren"},
         {"name": "Jupiter API key", "ok": bool(CONFIG.jupiter_api_key), "note": "nodig voor live, sneller quoten"},
         {"name": "Burner wallet (SOLANA_PRIVATE_KEY)", "ok": bool(CONFIG.solana_private_key),
          "note": "alleen voor live, nooit in chat"},
@@ -59,8 +60,8 @@ def connections() -> list[dict]:
         {"name": "PumpPortal, GeckoTerminal, DexScreener, RugCheck", "ok": True, "note": "gratis, geen key"},
         {"name": "Dashboard-wachtwoord (DASHBOARD_TOKEN)", "ok": bool(CONFIG.dashboard_token),
          "note": "nodig als je dit op je telefoon opent"},
-        {"name": "Pushmeldingen (ntfy, NTFY_TOPIC)", "ok": bool(CONFIG.ntfy_topic),
-         "note": "optioneel: melding bij koop, verkoop en kill switch"},
+        {"name": "Transactie-melding (in dit dashboard)", "ok": True,
+         "note": "grote kaart bovenaan bij elke koop en verkoop, 'Eerste transactie!' bij de eerste"},
     ] + ([{"name": "Railway-volume (opslag)", "ok": bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),
             "note": "gekoppeld" if os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
             else "nodig: zonder volume zijn je trades weg na elke herstart"}] if on_railway() else [])
