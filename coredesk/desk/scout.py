@@ -45,7 +45,7 @@ DEX = "dexscreener"
 RETRY = "retry"
 RETRY_GIVE_UP_SECONDS = 2 * 3600
 _retry_since: dict[str, float] = {}
-DEX_EVERY_SECONDS = 60
+DEX_EVERY_SECONDS = 20  # 3 lists in turn: each list once a minute (limit 60/min)
 _dex_state = {"last": 0.0, "turn": 0}
 PENDING_SAVE_EVERY_SECONDS = 30
 _save_state = {"last": 0.0}
@@ -163,7 +163,8 @@ async def poll_once(now: float | None = None) -> list[Candidate]:
         try:
             new = await geckoterminal.new_pools()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("geckoterminal new_pools failed: %s", exc)
+            (logger.info if isinstance(exc, geckoterminal.Backoff) else logger.warning)(
+                "geckoterminal new_pools failed: %s", exc)
     for pool in new:  # too young to judge now: wait in PENDING until old enough
         for mint in _mints_from_pools([pool]):
             add_pending(mint, NEW_POOL, _created_ts(pool, now))
@@ -177,7 +178,8 @@ async def poll_once(now: float | None = None) -> list[Candidate]:
     try:
         trending = await geckoterminal.trending_pools(duration)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("geckoterminal trending failed: %s", exc)
+        (logger.info if isinstance(exc, geckoterminal.Backoff) else logger.warning)(
+            "geckoterminal trending failed: %s", exc)
         return []
     mints = _mints_from_pools(trending)
     TRENDING_RANK.clear()

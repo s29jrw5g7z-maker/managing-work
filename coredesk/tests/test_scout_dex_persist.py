@@ -53,7 +53,7 @@ def test_dexscreener_mints_join_the_waiting_list_due_now(tmp_path, monkeypatch):
 
     monkeypatch.setattr(scout.dexscreener, "discovered_mints", fake)
     asyncio.run(scout.poll_dexscreener(now=10_000.0))
-    asyncio.run(scout.poll_dexscreener(now=10_030.0))  # within a minute: no call
+    asyncio.run(scout.poll_dexscreener(now=10_010.0))  # within 20s: no call
     asyncio.run(scout.poll_dexscreener(now=10_061.0))  # next list in turn
     assert calls == list(scout.dexscreener.DISCOVERY_PATHS[:2])
     assert scout.PENDING_SOURCE["DexMint1"] == scout.DEX

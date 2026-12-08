@@ -1,5 +1,5 @@
 """GeckoTerminal keyless API. Rate-limited client-side to ~1 request every
-6.5s (under the documented 10/min floor) with backoff on 429, per the
+6.5s (under the documented 10/min floor), and paused after a 429, per the
 brief's warning that this endpoint isn't meant for aggressive polling."""
 from __future__ import annotations
 
@@ -14,25 +14,38 @@ BASE = "https://api.geckoterminal.com/api/v2"
 
 _last_call = 0.0
 _lock = asyncio.Lock()
+_backoff = {"until": 0.0, "seconds": 0.0}
+BACKOFF_MIN_SECONDS = 60.0
+BACKOFF_MAX_SECONDS = 300.0
+
+
+class Backoff(RuntimeError):
+    """GeckoTerminal said 429 recently; calls are skipped until the pause ends."""
 
 
 async def _get(path: str, params: dict | None = None) -> dict:
+    """One request, never a long wait: a 429 starts a pause (60s, doubling up to
+    5 minutes) instead of retrying, so the scout loop is never held up. Railway's
+    shared IP gets 429s from this keyless API; DexScreener and PumpPortal keep
+    feeding the scout meanwhile."""
     global _last_call
+    if time.monotonic() < _backoff["until"]:
+        raise Backoff(f"geckoterminal paused {_backoff['until'] - time.monotonic():.0f}s after a 429")
     async with _lock:
         wait = CONFIG.geckoterminal_min_interval_seconds - (time.monotonic() - _last_call)
         if wait > 0:
             await asyncio.sleep(wait)
         async with httpx.AsyncClient() as client:
-            for attempt in range(3):
-                resp = await client.get(f"{BASE}{path}", params=params, timeout=15,
-                                         headers={"Accept": "application/json"})
-                _last_call = time.monotonic()
-                if resp.status_code == 429:
-                    await asyncio.sleep(2 ** attempt * 3)
-                    continue
-                resp.raise_for_status()
-                return resp.json()
-    raise RuntimeError(f"geckoterminal {path} rate-limited after retries")
+            resp = await client.get(f"{BASE}{path}", params=params, timeout=15,
+                                    headers={"Accept": "application/json"})
+        _last_call = time.monotonic()
+    if resp.status_code == 429:
+        _backoff["seconds"] = min(BACKOFF_MAX_SECONDS, max(BACKOFF_MIN_SECONDS, _backoff["seconds"] * 2))
+        _backoff["until"] = time.monotonic() + _backoff["seconds"]
+        raise Backoff(f"geckoterminal {path} rate-limited, pausing {_backoff['seconds']:.0f}s")
+    resp.raise_for_status()
+    _backoff["seconds"] = 0.0
+    return resp.json()
 
 
 async def new_pools() -> list[dict]:
