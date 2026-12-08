@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, loop, report, scout, shadow, tracing, walletbal
+from . import agents, db, helius, loop, report, scout, shadow, solprice, tracing, walletbal
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -117,6 +117,35 @@ def _data(row: dict) -> dict:
         return {}
 
 
+def log_row(e: dict) -> dict:
+    """One line of the live log: which part of the desk acted, on what, and why.
+    Plain text only; the page inserts it with textContent."""
+    kind, sym = e["kind"], e.get("symbol") or ""
+    tag = f"${sym} · " if sym else ""
+    if kind == "card":
+        try:
+            data = json.loads(e.get("data_json") or "{}")
+        except ValueError:
+            data = {}
+        steps = data.get("steps") or []
+        last = steps[-1] if steps else ""
+        votes = data.get("votes") or []
+        yes = sum(1 for v in votes if v.get("vote") == "yes")
+        result = e.get("text") or ""
+        if result == "reject":
+            return {"ts": e["ts"], "who": "GUARD", "tone": "bad", "title": tag + "afgewezen",
+                    "sub": reason_key([last]) or last}
+        if result == "pass_no_buy":
+            return {"ts": e["ts"], "who": "CORE", "tone": "mid", "title": f"{tag}{yes}/{len(votes)} agents ja",
+                    "sub": "geen koop: " + (reason_key([last]) or last)}
+        if result == "bought":
+            return {"ts": e["ts"], "who": "EXECUTE", "tone": "good", "title": tag + "gekocht", "sub": last}
+        return {"ts": e["ts"], "who": "CORE", "tone": "mid", "title": tag + result, "sub": last}
+    who = {"buy": "EXECUTE", "sell": "RISK", "found": "SCOUT", "kill": "KILL"}.get(kind, kind.upper())
+    tone = {"buy": "good", "sell": "mid", "found": "info", "kill": "bad"}.get(kind, "info")
+    return {"ts": e["ts"], "who": who, "tone": tone, "title": e.get("text") or "", "sub": ""}
+
+
 def build_state() -> dict:
     if not Path(CONFIG.db_path).exists():
         db.init_db()
@@ -140,6 +169,9 @@ def build_state() -> dict:
                                  "GROUP BY agent", (time.time() - 3600,))
         total_yes = _rows(conn, "SELECT COUNT(*) AS n FROM votes WHERE vote='yes'")
         scanned = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM scans")
+        passed = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM decisions WHERE stage='guard' AND outcome='pass'")
+        log_events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events "
+                                 "WHERE kind IN ('card','buy','sell','found','kill') ORDER BY id DESC LIMIT 14")
         shadow_rows = _rows(conn, "SELECT reason, resolved_ts, change_pct FROM shadow WHERE ts>?",
                             (time.time() - 7 * 86400,))
         day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
@@ -207,6 +239,9 @@ def build_state() -> dict:
         "ticker": [{"id": e["id"], "ts": e["ts"], "kind": e["kind"], "symbol": e["symbol"], "text": e["text"]}
                    for e in trade_events],
         "buys_total": buys_total[0]["n"] if buys_total else 0,
+        "passed": passed[0]["n"] if passed else 0,
+        "sol_usd": solprice.usd(),
+        "log": [log_row(e) for e in log_events],
         "feed": [{"ts": e["ts"], "kind": e["kind"], "text": e["text"]} for e in events if e["kind"] not in ("card", "checking")][:20],
         "agents": agent_cards, "min_agree": CONFIG.min_agree,
         "checking": now_checking, "latest": card(cards[0]) if cards else None,
