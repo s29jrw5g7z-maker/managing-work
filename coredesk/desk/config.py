@@ -28,6 +28,31 @@ def _int(name: str, default: int) -> int:
     return int(raw) if raw not in (None, "") else default
 
 
+_UUID_CHARS = set("0123456789abcdefABCDEF-")
+
+
+def normalize_rpc_url(raw: str | None) -> str:
+    """Repair common paste mistakes in SOLANA_RPC_URL (typed on a phone):
+    surrounding spaces or quotes, a leading "SOLANA_RPC_URL=", a bare Helius
+    API key instead of the URL, or a URL without https://. The value is never
+    logged here or anywhere else (a Helius URL carries the API key)."""
+    default = "https://api.mainnet-beta.solana.com"
+    if raw is None:
+        return default
+    s = raw.strip().strip("'\"").strip()
+    if s.upper().startswith("SOLANA_RPC_URL="):
+        s = s.split("=", 1)[1].strip().strip("'\"").strip()
+    if not s:
+        return default
+    if len(s) == 36 and s.count("-") == 4 and set(s) <= _UUID_CHARS:
+        return f"https://mainnet.helius-rpc.com/?api-key={s}"
+    if s.startswith("api-key="):
+        return f"https://mainnet.helius-rpc.com/?{s}"
+    if "://" not in s:
+        s = "https://" + s.lstrip("/")
+    return s
+
+
 def on_railway() -> bool:
     return bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_ENVIRONMENT_NAME"))
 
@@ -49,7 +74,7 @@ class Config:
     claude_effort: str = field(default_factory=lambda: os.getenv("DESK_CLAUDE_EFFORT", "medium"))
     solana_private_key: str | None = field(default_factory=lambda: os.getenv("SOLANA_PRIVATE_KEY"))
     solana_rpc_url: str = field(
-        default_factory=lambda: os.getenv("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com"))
+        default_factory=lambda: normalize_rpc_url(os.getenv("SOLANA_RPC_URL")))
     jupiter_api_key: str | None = field(default_factory=lambda: os.getenv("JUPITER_API_KEY"))
     pumpportal_api_key: str | None = field(default_factory=lambda: os.getenv("PUMPPORTAL_API_KEY"))
     rugcheck_api_key: str | None = field(default_factory=lambda: os.getenv("RUGCHECK_API_KEY"))
