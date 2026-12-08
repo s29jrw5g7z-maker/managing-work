@@ -20,9 +20,9 @@ const [base, token, out] = process.argv.slice(2);
   await p.click('button[type=submit]');
   await p.waitForSelector('#agents .ag', { timeout: 15000 }).catch(() => fail('dashboard did not render'));
   await p.waitForTimeout(1500);
-  const body = await p.innerText('body');
+  const body = (await p.innerText('body')).toLowerCase();  // headings are CSS-uppercased
   for (const s of ['8 agents', 'Bediening', 'Nu bezig', 'Trades', 'Feed'])
-    if (!body.includes(s)) fail('missing section ' + s);
+    if (!body.includes(s.toLowerCase())) fail('missing section ' + s);
   console.log('agents rendered:', await p.locator('#agents .ag').count());
   console.log('balance:', (await p.innerText('#bal')).replace(/\s+/g, ' '), '| mult', await p.innerText('#mult'));
   await p.screenshot({ path: `${out}/2-dashboard.png`, fullPage: true });

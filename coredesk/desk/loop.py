@@ -14,6 +14,12 @@ from .config import CONFIG
 
 logger = logging.getLogger("desk.loop")
 
+# Coins are checked in parallel, but the kill-switch check and the buy itself
+# run one at a time, so parallel checks can never buy past max open positions
+# or max buys per hour.
+EVAL_CONCURRENCY = 4
+_buy_lock = asyncio.Lock()
+
 
 def flatten_requested() -> bool:
     return Path(CONFIG.flatten_flag_path).exists()
@@ -72,24 +78,25 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         _card(c, steps, "would_buy", votes)
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "would_buy", "votes": votes}
 
-    blocked = "al open" if db.has_open_position(c.mint) else kill_switch()
-    if blocked:
-        db.log_decision(c.mint, "executor", "reject", reason=blocked)
-        steps.append(f"Kill switch: {blocked}")
-        _card(c, steps, "blocked", votes)
-        db.log_event("kill", f"Koop ${c.symbol} geblokkeerd: {blocked}", c.mint, c.symbol)
-        if blocked != "al open":
-            alerts.notify(f"Kill switch: {blocked}. Geen nieuwe buys, exits lopen door.", key=f"kill:{blocked}",
-                          every_seconds=3600)
-        return {"mint": c.mint, "symbol": c.symbol, "outcome": "blocked", "why": blocked}
-    try:
-        res = await executor.buy(c, ev.get("round_trip_loss_pct"), agree=decision["agree"])
-    except Exception as exc:  # noqa: BLE001  fail closed
-        reason = f"{type(exc).__name__}: {exc}"
-        db.log_decision(c.mint, "executor", "error", reason=reason)
-        steps.append(f"Koop mislukt: {reason}")
-        _card(c, steps, "error", votes)
-        return {"mint": c.mint, "symbol": c.symbol, "outcome": "error", "why": reason}
+    async with _buy_lock:
+        blocked = "al open" if db.has_open_position(c.mint) else kill_switch()
+        if blocked:
+            db.log_decision(c.mint, "executor", "reject", reason=blocked)
+            steps.append(f"Kill switch: {blocked}")
+            _card(c, steps, "blocked", votes)
+            db.log_event("kill", f"Koop ${c.symbol} geblokkeerd: {blocked}", c.mint, c.symbol)
+            if blocked != "al open":
+                alerts.notify(f"Kill switch: {blocked}. Geen nieuwe buys, exits lopen door.", key=f"kill:{blocked}",
+                              every_seconds=3600)
+            return {"mint": c.mint, "symbol": c.symbol, "outcome": "blocked", "why": blocked}
+        try:
+            res = await executor.buy(c, ev.get("round_trip_loss_pct"), agree=decision["agree"])
+        except Exception as exc:  # noqa: BLE001  fail closed
+            reason = f"{type(exc).__name__}: {exc}"
+            db.log_decision(c.mint, "executor", "error", reason=reason)
+            steps.append(f"Koop mislukt: {reason}")
+            _card(c, steps, "error", votes)
+            return {"mint": c.mint, "symbol": c.symbol, "outcome": "error", "why": reason}
     db.log_decision(c.mint, "executor", "pass", detail=res)
     steps.append(f"Gekocht {res['size_sol']:.4f} SOL ({'papier' if res['status'] == 'simulated' else 'live'})")
     _card(c, steps, "bought", votes)
@@ -99,6 +106,21 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
                   f"{res['size_sol']:.4f} SOL{' op papier' if res['status'] == 'simulated' else ''}")
     logger.info("BUY %s %s size=%.4f SOL (%s)", c.symbol, c.mint, res["size_sol"], res["status"])
     return {"mint": c.mint, "symbol": c.symbol, "outcome": "bought", "votes": votes}
+
+
+async def evaluate_many(coins: list[Candidate]) -> None:
+    """Check up to EVAL_CONCURRENCY coins at once; one failure never stops the rest."""
+    sem = asyncio.Semaphore(EVAL_CONCURRENCY)
+
+    async def one(c: Candidate) -> None:
+        async with sem:
+            try:
+                await evaluate(c)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("evaluate failed on %s: %s", c.mint, exc)
+                db.log_decision(c.mint, "loop", "error", reason=f"{type(exc).__name__}: {exc}".splitlines()[0][:200])
+
+    await asyncio.gather(*(one(c) for c in coins))
 
 
 async def scout_loop(queue: asyncio.Queue) -> None:
@@ -116,12 +138,7 @@ async def scout_loop(queue: asyncio.Queue) -> None:
             fresh = list({c.mint: c for c in found if not skip(c.mint)}.values())
             if fresh:
                 db.log_event("found", f"{len(fresh)} nieuwe coins in het venster", data={"n": len(fresh)})
-            for c in fresh:
-                try:
-                    await evaluate(c)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("evaluate failed on %s: %s", c.mint, exc)
-                    db.log_decision(c.mint, "loop", "error", reason=f"{type(exc).__name__}: {exc}".splitlines()[0][:200])
+            await evaluate_many(fresh)
         await asyncio.sleep(CONFIG.scout_poll_seconds)
 
 

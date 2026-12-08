@@ -143,8 +143,8 @@ class Config:
     paper_slippage_pct: float = field(default_factory=lambda: _float("PAPER_SLIPPAGE_PCT", 1.0))
 
     # --- Loop timing ---
-    scout_poll_seconds: int = field(default_factory=lambda: _int("SCOUT_POLL_SECONDS", 20))
-    risk_poll_seconds: int = field(default_factory=lambda: _int("RISK_POLL_SECONDS", 15))
+    scout_poll_seconds: int = field(default_factory=lambda: _int("SCOUT_POLL_SECONDS", 10))
+    risk_poll_seconds: int = field(default_factory=lambda: _int("RISK_POLL_SECONDS", 5))
     reject_cooldown_seconds: int = field(default_factory=lambda: _int("REJECT_COOLDOWN_SECONDS", 15 * 60))
     geckoterminal_min_interval_seconds: float = field(
         default_factory=lambda: _float("GECKOTERMINAL_MIN_INTERVAL_SECONDS", 6.5))

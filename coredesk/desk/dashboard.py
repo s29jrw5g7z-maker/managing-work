@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, loop, report, tracing
+from . import agents, db, helius, loop, report, scout, tracing
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -66,6 +66,43 @@ def connections() -> list[dict]:
             else "nodig: zonder volume zijn je trades weg na elke herstart"}] if on_railway() else [])
 
 
+REASON_NL = {
+    "no_buy_route": "geen koop-route (Jupiter)", "no_sell_route": "niet te verkopen",
+    "round_trip_loss": "kopen+verkopen kost te veel", "bundles_unknown": "bundels onbekend",
+    "price_unknown": "geen prijs", "min_liquidity": "te weinig liquiditeit",
+    "min_volume_h24": "te weinig volume (24u)", "min_trades_h24": "te weinig trades (24u)",
+    "mcap_liquidity_ratio": "mcap/liquiditeit te scheef", "mint_authority_live": "mint niet uitgezet",
+    "freeze_authority_live": "freeze niet uitgezet", "unknown_token_program": "onbekend tokenprogramma",
+    "token2022_extension": "riskante Token-2022-extensie", "supply_unknown": "supply onbekend",
+    "rugcheck_unavailable": "RugCheck niet bereikbaar", "rugged": "RugCheck: rugged",
+    "lp_lock_unknown": "LP-lock onbekend", "lp_not_locked": "LP niet vast",
+    "holders_unknown": "houders onbekend", "single_holder": "één houder te groot",
+    "top10_holders": "top-10 houdt te veel", "creator_split": "verdeelde dev-wallets",
+    "creator_unknown": "maker onbekend", "known_rug_deployer": "bekende rugger",
+    "dev_holder_pct": "dev houdt te veel", "bundles": "gebundelde wallets", "error": "fout bij controle",
+}
+
+
+def reason_key(steps: list[str]) -> str | None:
+    """Short Dutch label for why a checked coin was not bought, from its card steps."""
+    for t in reversed(steps or []):
+        if t.startswith("Afgewezen: "):
+            rule = t[len("Afgewezen: "):].split(":", 1)[0].strip()
+            return REASON_NL.get(rule, rule)
+        if t.startswith("Geen koop: "):
+            why = t[len("Geen koop: "):]
+            if why.startswith("nee van "):
+                return "nee van " + why[len("nee van "):].split(",")[0].strip()
+            if "eens, minimaal" in why:
+                return "te weinig agents ja"
+            return why[:40]
+        if t.startswith("Kill switch: "):
+            return "kill switch"
+        if t.startswith("Koop mislukt"):
+            return "koop mislukt"
+    return None
+
+
 def _rows(conn, sql, params=()):
     try:
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
@@ -100,6 +137,8 @@ def build_state() -> dict:
                                  "GROUP BY agent", (time.time() - 3600,))
         total_yes = _rows(conn, "SELECT COUNT(*) AS n FROM votes WHERE vote='yes'")
         scanned = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM scans")
+        day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
+                                "ORDER BY id DESC LIMIT 3000", (time.time() - 86400,))
     finally:
         conn.close()
 
@@ -136,6 +175,16 @@ def build_state() -> dict:
     if checking and (not cards or checking[0]["ts"] > cards[0]["ts"]):
         now_checking = {"symbol": checking[0]["symbol"], "ts": checking[0]["ts"], "mcap": _data(checking[0]).get("mcap")}
 
+    reasons: dict[str, int] = {}
+    for row in day_cards:
+        key = reason_key(_data(row).get("steps", []))
+        if key:
+            reasons[key] = reasons.get(key, 0) + 1
+    hour_ago = time.time() - 3600
+    speed = {"checked_hour": sum(1 for row in day_cards if row["ts"] > hour_ago),
+             "checked_day": len(day_cards), "queue": len(scout.PENDING),
+             "scan_every": CONFIG.scout_poll_seconds, "risk_every": CONFIG.risk_poll_seconds}
+
     r = report.build("live" if CONFIG.live_trading else "paper")
     return {
         "now": time.time(),
@@ -159,6 +208,8 @@ def build_state() -> dict:
         "paused": loop.paused(),
         "flatten_pending": loop.flatten_requested(),
         "connections": connections(),
+        "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
+        "speed": speed,
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
                  | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("net_pnl_sol"),

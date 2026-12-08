@@ -40,9 +40,11 @@ DUE_PER_PASS = 150                      # 5 DexScreener calls of 30 mints
 MIGRATION = "pumpportal_migration"
 NEW_POOL = "geckoterminal_new"
 
+NEW_POOLS_EVERY_SECONDS = 20
 TRENDING_EVERY_SECONDS = 60
 TRENDING_DURATIONS = ("5m", "1h")
 _trending_state = {"last": 0.0, "turn": 0}
+_new_pools_state = {"last": 0.0}
 
 # Log a scan row at most once per mint per cooldown, not every pass.
 _last_logged: dict[str, float] = {}
@@ -145,11 +147,13 @@ def _trim_pending() -> None:
 
 async def poll_once(now: float | None = None) -> list[Candidate]:
     now = time.time() if now is None else now
-    try:
-        new = await geckoterminal.new_pools()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("geckoterminal new_pools failed: %s", exc)
-        new = []
+    new: list[dict] = []
+    if now - _new_pools_state["last"] >= NEW_POOLS_EVERY_SECONDS:
+        _new_pools_state["last"] = now
+        try:
+            new = await geckoterminal.new_pools()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("geckoterminal new_pools failed: %s", exc)
     for pool in new:  # too young to judge now: wait in PENDING until old enough
         for mint in _mints_from_pools([pool]):
             add_pending(mint, NEW_POOL, _created_ts(pool, now))

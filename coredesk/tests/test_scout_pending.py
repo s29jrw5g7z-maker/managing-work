@@ -19,6 +19,7 @@ def _reset():
     scout.PENDING_SOURCE.clear()
     scout.TRENDING_RANK.clear()
     scout._trending_state.update(last=0.0, turn=0)
+    scout._new_pools_state.update(last=0.0)
 
 
 def _fakes(monkeypatch, new, trending, calls):
