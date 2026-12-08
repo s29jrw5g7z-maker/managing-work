@@ -67,7 +67,9 @@ def main() -> None:
             try:
                 bal = asyncio.run(rpc.get_sol_balance(pub)) / LAMPORTS_PER_SOL
             except Exception as exc:  # noqa: BLE001  no balance, no live start
-                raise SystemExit(f"LIVE: saldo van de burner niet op te halen ({type(exc).__name__}). Gestopt.") from None
+                # The message (e.g. "RPC getBalance: HTTP 401") never carries the
+                # URL -- RPCError strips it -- so it is safe to surface here.
+                raise SystemExit(f"LIVE: saldo van de burner niet op te halen ({exc}). Gestopt.") from None
             need = position_size_lamports() / LAMPORTS_PER_SOL + CONFIG.live_sol_reserve
             print(f"LIVE: burner {pub} heeft {bal:.4f} SOL; per trade {need - CONFIG.live_sol_reserve:.4f} SOL "
                   f"+ {CONFIG.live_sol_reserve} SOL reserve")
