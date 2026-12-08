@@ -133,6 +133,7 @@ async def scout_loop(queue: asyncio.Queue) -> None:
     while True:
         if not flatten_requested() and not paused():  # paused: no scanning, saves RPC credits
             try:
+                await scout.poll_dexscreener()
                 found = await scout.poll_once() + await scout.drain_migrations(queue)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("scout pass failed: %s", exc)

@@ -263,7 +263,6 @@ def due_migrations(now: float, max_items: int = DUE_PER_PASS) -> list[str]:
 
 async def drain_migrations(queue: asyncio.Queue) -> list[Candidate]:
     now = time.time()
-    await poll_dexscreener(now)
     while not queue.empty():
         mint = queue.get_nowait().get("mint")
         if mint:
