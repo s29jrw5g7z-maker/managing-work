@@ -33,6 +33,10 @@ def watched(monkeypatch):
     scout.PENDING.clear(); scout.PENDING_SOURCE.clear()
     Path(CONFIG.copy_wallets_user_path).write_text(f"{W}  # slingoor\n")
     monkeypatch.setattr(copywatch, "save", lambda force=False: None)
+
+    async def no_mirror(*a, **k):  # copy-mirror buys are tested in test_copytrade.py; no network here
+        return {"outcome": "off", "why": ""}
+    monkeypatch.setattr(copywatch.copytrade, "mirror", no_mirror)
     yield
     Path(CONFIG.copy_wallets_user_path).unlink(missing_ok=True)
     copywatch.STATE.clear()

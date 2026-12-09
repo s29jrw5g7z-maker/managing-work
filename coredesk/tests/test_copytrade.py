@@ -13,11 +13,20 @@ MEME = "Meme1111111111111111111111111111111111pump"
 W = "Wallet1111111111111111111111111111111111111"
 
 
+MARKET = {"vol": {"h1": 250_000.0, "m5": 20_000.0}, "liq": 60_000.0}
+
+
 @pytest.fixture
 def priced(monkeypatch):
     async def price(mint):
         return 0.0001
     monkeypatch.setattr(risk, "current_price", price)
+
+    async def pairs(mints):
+        return [{"baseToken": {"address": m}, "volume": dict(MARKET["vol"]), "liquidity": {"usd": MARKET["liq"]}}
+                for m in mints]
+    monkeypatch.setattr(copytrade.dexscreener, "get_pairs_for_mints", pairs)
+    MARKET.update(vol={"h1": 250_000.0, "m5": 20_000.0}, liq=60_000.0)
 
 
 def cfg(monkeypatch, **kw):
@@ -110,3 +119,34 @@ def test_already_open_is_skipped(fakes, priced):
 def test_off_when_zero(fakes, priced, monkeypatch):
     cfg(monkeypatch, copy_mirror_sol=0.0)
     assert run(fresh())["outcome"] == "off" and not db.open_positions()
+
+
+# ---- 2026-12-09 16:10, user: "Moet altijd gewoon veel volume hebben en anders er niet in"
+def test_low_hour_volume_is_not_copied(fakes, priced):
+    MARKET["vol"]["h1"] = 63_000.0   # Pumpball: -7.4%
+    out = run(fresh())
+    assert out["outcome"] == "reject" and "1 uur" in out["why"] and not db.open_positions()
+
+
+def test_quiet_last_five_minutes_is_not_copied(fakes, priced):
+    MARKET["vol"]["m5"] = 2_000.0
+    out = run(fresh())
+    assert out["outcome"] == "reject" and "5 min" in out["why"]
+
+
+def test_thin_pool_is_not_copied(fakes, priced):
+    MARKET["liq"] = 7_000.0          # PQC: $170k volume but a $7k pool, -16.6% in 22 s
+    out = run(fresh())
+    assert out["outcome"] == "reject" and "liquiditeit" in out["why"]
+
+
+def test_missing_volume_is_a_no(fakes, priced):
+    MARKET["vol"] = {"h24": 1_000_000.0}
+    assert run(fresh())["outcome"] == "reject" and not db.open_positions()
+
+
+def test_dexscreener_error_is_a_no(fakes, priced, monkeypatch):
+    async def boom(mints):
+        raise RuntimeError("429")
+    monkeypatch.setattr(copytrade.dexscreener, "get_pairs_for_mints", boom)
+    assert run(fresh())["outcome"] == "error" and not db.open_positions()

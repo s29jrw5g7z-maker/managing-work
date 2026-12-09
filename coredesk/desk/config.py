@@ -153,6 +153,11 @@ class Config:
     # fixed stake, only the basic check (sellable, no live mint/freeze authority). 0 switches it off.
     copy_mirror_sol: float = field(default_factory=lambda: _float("COPY_MIRROR_SOL", 0.05))
     copy_mirror_max_age_s: float = field(default_factory=lambda: _float("COPY_MIRROR_MAX_AGE_S", 120.0))
+    # 2026-12-09 16:10, user: "Moet altijd gewoon veel volume hebben en anders er niet in". All 13 copies
+    # that day had $7k-35k liquidity and $5k-170k volume per hour; 12 lost. A copy now needs real volume.
+    copy_min_volume_h1_usd: float = field(default_factory=lambda: _float("COPY_MIN_VOLUME_H1_USD", 100_000.0))
+    copy_min_volume_m5_usd: float = field(default_factory=lambda: _float("COPY_MIN_VOLUME_M5_USD", 10_000.0))
+    copy_min_liquidity_usd: float = field(default_factory=lambda: _float("COPY_MIN_LIQUIDITY_USD", 30_000.0))
     copy_max_round_trip_pct: float = field(default_factory=lambda: _float("COPY_MAX_ROUND_TRIP_PCT", 10.0))
     fc_mayhem: bool = field(default_factory=lambda: os.getenv("FC_MAYHEM", "true").lower() == "true")
     fc_max_positions: int = field(default_factory=lambda: _int("FC_MAX_POSITIONS", 3))
