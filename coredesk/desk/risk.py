@@ -83,7 +83,7 @@ async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float)
 
 
 async def check_all() -> list[dict]:
-    positions = db.open_positions()
+    positions = [p for p in db.open_positions() if p["mode"] != "pump"]  # sniper positions are managed by fastclimb
     if not positions:
         return []
     try:
@@ -113,6 +113,8 @@ async def flatten_all(reason: str = "manual_flatten") -> tuple[list[dict], int]:
     """Sells every open position. Returns (closed, still_open)."""
     actions = []
     for pos in db.open_positions():
+        if pos["mode"] == "pump":
+            continue  # fastclimb sells its own positions on the same FLATTEN flag
         try:
             best = dexscreener.best_pair_for_mint(await dexscreener.get_pairs_for_mints([pos["mint"]]), pos["mint"])
             price = float(best["priceUsd"]) if best and best.get("priceUsd") else None
@@ -124,4 +126,4 @@ async def flatten_all(reason: str = "manual_flatten") -> tuple[list[dict], int]:
         action = await _sell_and_close(pos, reason, price, pnl)
         if action:
             actions.append(action)
-    return actions, len(db.open_positions())
+    return actions, len([p for p in db.open_positions() if p["mode"] != "pump"])

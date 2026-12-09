@@ -1,0 +1,121 @@
+import base64
+import struct
+
+from solders.pubkey import Pubkey
+
+from desk import fastclimb as fc
+from desk.config import CONFIG
+
+
+def _trade(mint, user, sol, is_buy, vsol, vtoken, rsol, tokens=1000):
+    d = fc.TRADE_EVENT + bytes(mint) + struct.pack("<QQB", sol, tokens, int(is_buy)) + bytes(user) + \
+        struct.pack("<qQQQQ", 1, vsol, vtoken, rsol, 0)
+    return base64.b64encode(d).decode()
+
+
+def _create(mint, creator, curve=None, name="N", sym="S", supply=1_000_000_000_000_000):
+    def s(x):
+        return struct.pack("<I", len(x)) + x.encode()
+    d = fc.CREATE_EVENT + s(name) + s(sym) + s("u") + bytes(mint) + bytes(curve or fc.bonding_curve_pda(mint)) + \
+        bytes(creator) + bytes(creator) + struct.pack("<qQQQQ", 1, 1, 30_000_000_000, 1, supply)
+    return base64.b64encode(d).decode()
+
+
+def k(i):
+    return Pubkey.from_bytes(bytes([i]) * 32)
+
+
+def test_global_pda():
+    assert str(fc.GLOBAL) == "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf"
+
+
+def test_decode_trade_and_create():
+    m, u = k(1), k(2)
+    ev = fc.decode_event(_trade(m, u, 5, True, 10, 20, 30))
+    assert ev["type"] == "trade" and ev["mint"] == m and ev["user"] == u and ev["is_buy"] and ev["rsol"] == 30
+    ev = fc.decode_event(_create(m, u, sym="ABC"))
+    assert ev["type"] == "create" and ev["symbol"] == "ABC" and ev["creator"] == u
+    assert fc.decode_event("AAAA") is None and fc.decode_event("!!") is None
+
+
+def _launch(engine, mint, creator, slot=1, now=0.0):
+    ev = fc.decode_event(_create(mint, creator))
+    return engine.on_create(ev, slot, now)
+
+
+def _buy(engine, mint, user, sol_lamports, slot, now, rsol, is_buy=True):
+    ev = fc.decode_event(_trade(mint, user, sol_lamports, is_buy, 40_000_000_000, 700_000_000_000_000, rsol))
+    return engine.on_trade(ev, slot, now)
+
+
+def test_trigger_on_clean_climb():
+    e, m, dev = fc.MomentumEngine(), k(1), k(99)
+    _launch(e, m, dev, slot=10)
+    res = None
+    for i in range(10):
+        res = _buy(e, m, k(10 + i), 400_000_000, 11 + i, 2.6 + i * 0.1, 4_000_000_000) or res
+    assert res and res[0] == "trigger" and e.passed == 1
+
+
+def test_slot0_bundle_rejected():
+    e, m, dev = fc.MomentumEngine(), k(1), k(99)
+    _launch(e, m, dev, slot=10)
+    out = None
+    for i in range(3):
+        out = _buy(e, m, k(10 + i), 100_000_000, 10, 0.1, 1_000_000_000) or out
+    assert out[0] == "reject" and out[2] == "slot0_bundle"
+
+
+def test_dev_dump_and_allocation():
+    e, m, dev = fc.MomentumEngine(), k(1), k(99)
+    _launch(e, m, dev)
+    assert _buy(e, m, dev, 1, 5, 1.0, 1, is_buy=False)[2] == "dev_dump"
+    e2, m2 = fc.MomentumEngine(), k(2)
+    _launch(e2, m2, dev)
+    ev = fc.decode_event(_trade(m2, dev, 1, True, 1, 1, 1, tokens=100_000_000_000_000))
+    assert e2.on_trade(ev, 5, 1.0)[2] == "dev_allocation"
+
+
+def test_sweep_rejects_with_reason():
+    e, m = fc.MomentumEngine(), k(1)
+    _launch(e, m, k(99))
+    out = e.sweep(CONFIG.fc_hold_seconds + 1)
+    assert out and out[0][2] == "low_buyers"
+
+
+def _pos(entry=1.0, **kw):
+    base = dict(mint="m", symbol="S", creator="c", token_program=fc.TOKEN_LEGACY, entry_price=entry,
+                entry_sol=0.08, tokens=1000, remaining=1000, peak_price=entry, last_price=entry, opened_at=0,
+                last_buy_t=100.0)
+    base.update(kw)
+    return fc.Position(**base)
+
+
+def test_exit_rules():
+    p = _pos()
+    assert fc.exit_decision(p, 0.74, 101) == ("HARD_SL", 1.0)
+    assert fc.exit_decision(p, 1.65, 101) == ("TP1", 0.65)
+    p.tp1_done, p.peak_price = True, 2.0
+    assert fc.exit_decision(p, 1.59, 101) == ("TRAILING_STOP", 1.0)
+    assert fc.exit_decision(p, 1.7, 101) is None
+    q = _pos()
+    assert fc.exit_decision(q, 1.1, 100 + CONFIG.fc_stagnation_seconds) == ("STAGNATION", 1.0)
+    assert fc.exit_decision(q, 1.3, 100 + CONFIG.fc_stagnation_seconds) is None
+
+
+def test_instruction_layout():
+    user, mint, creator = k(3), k(4), k(5)
+    b = fc.buy_instruction(user, mint, creator, fc.TOKEN_LEGACY, fc.FALLBACK_FEE_RECIPIENT, 80, 7,
+                          buyback=[k(20 + i) for i in range(8)])
+    assert bytes(b.data)[:8] == fc.BUY_EXACT_SOL_IN and len(b.accounts) == 25
+    assert b.accounts[16].pubkey == fc.bonding_curve_v2_pda(mint) and b.accounts[17].pubkey == k(20)
+    assert b.accounts[6].pubkey == user and b.accounts[6].is_signer
+    assert b.accounts[3].pubkey == fc.bonding_curve_pda(mint)
+    s = fc.sell_instruction(user, mint, creator, fc.TOKEN_LEGACY, fc.FALLBACK_FEE_RECIPIENT, 5, 1,
+                            buyback=[k(20 + i) for i in range(8)])
+    assert bytes(s.data)[:8] == fc.SELL and len(s.accounts) == 23 and s.accounts[6].pubkey == user
+
+
+def test_curve_math():
+    assert fc.curve_tokens_out(30_000_000_000, 1_000_000_000_000_000, 80_000_000) > 0
+    assert fc.curve_sol_out(30_000_000_000, 1_000_000_000_000_000, 1_000_000_000) >= 0
