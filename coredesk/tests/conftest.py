@@ -38,6 +38,16 @@ MARKETS = [{"pubkey": "POOL1", "lp": {"lpLockedPct": 100}}]
 
 
 @pytest.fixture(autouse=True)
+def fresh_http():
+    from desk.infra import http
+    from desk.sources import dexscreener
+    http.reset()
+    dexscreener.reset()
+    yield
+    http.reset()
+
+
+@pytest.fixture(autouse=True)
 def fresh_db():
     for k in ("DB_PATH", "COPY_WALLETS_PATH", "FLATTEN_FLAG_PATH", "PAUSE_FLAG_PATH", "DENYLIST_PATH"):
         if os.path.exists(os.environ[k]):

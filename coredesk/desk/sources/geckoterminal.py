@@ -6,9 +6,8 @@ from __future__ import annotations
 import asyncio
 import time
 
-import httpx
-
 from ..config import CONFIG
+from ..infra import http
 
 BASE = "https://api.geckoterminal.com/api/v2"
 
@@ -40,7 +39,7 @@ async def _get(path: str, params: dict | None = None) -> dict:
         wait = CONFIG.geckoterminal_min_interval_seconds - (time.monotonic() - _last_call)
         if wait > 0:
             await asyncio.sleep(wait)
-        async with httpx.AsyncClient() as client:
+        async with http.session() as client:
             resp = await client.get(f"{BASE}{path}", params=params, timeout=15,
                                     headers={"Accept": "application/json"})
         _last_call = time.monotonic()
@@ -55,13 +54,21 @@ async def _get(path: str, params: dict | None = None) -> dict:
     return resp.json()
 
 
+LIST_TTL = 30.0   # the lists change slowly; scout and copy lookups share one answer
+
+
+async def _list(path: str, params: dict | None = None) -> dict:
+    key = "gecko:" + path + (str(sorted(params.items())) if params else "")
+    return await http.cached(key, LIST_TTL, lambda: _get(path, params))
+
+
 async def new_pools() -> list[dict]:
-    data = await _get("/networks/solana/new_pools")
+    data = await _list("/networks/solana/new_pools")
     return data.get("data", [])
 
 
 async def trending_pools(duration: str = "1h") -> list[dict]:
-    data = await _get("/networks/solana/trending_pools", params={"duration": duration})
+    data = await _list("/networks/solana/trending_pools", params={"duration": duration})
     return data.get("data", [])
 
 

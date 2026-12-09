@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .config import CONFIG
+from .infra import http
 
 # Addresses to exclude from holder-concentration math: AMM vaults, bonding
 # curve program accounts, and the SPL burn address. Extend as needed.
@@ -64,7 +65,7 @@ async def get_mint_authorities(mint: str) -> dict:
     """Returns {'mint_authority': str|None, 'freeze_authority': str|None}.
     Raises on any RPC failure -- callers must fail closed (reject the
     candidate), never assume authorities are revoked on error."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         result = await _rpc(client, "getAccountInfo", [mint, {"encoding": "jsonParsed"}])
     if not result or not result.get("value"):
         raise RuntimeError(f"no account info for mint {mint}")
@@ -87,7 +88,7 @@ async def get_largest_holders(mint: str, exclude_owners: set[str] | None = None)
     owner of each account is looked up and accounts whose owner (or address)
     is in `exclude_owners` (pools, vaults) are dropped."""
     exclude_owners = exclude_owners or set()
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         result = await _rpc(client, "getTokenLargestAccounts", [mint])
         accounts = result.get("value", [])
         if not accounts:
@@ -108,7 +109,7 @@ async def get_largest_holders(mint: str, exclude_owners: set[str] | None = None)
 async def get_token_balance_raw(owner: str, mint: str) -> int:
     """Total raw (base-unit) balance of `mint` held by `owner` across all of
     its token accounts. Raises on RPC failure."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         result = await _rpc(client, "getTokenAccountsByOwner",
                             [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
     total = 0
@@ -217,12 +218,12 @@ def sells_in_tx(tx: dict | None, owner: str) -> list[str]:
 
 
 async def recent_signatures(address: str, limit: int = 10) -> list[dict]:
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         return await _rpc(client, "getSignaturesForAddress", [address, {"limit": limit}]) or []
 
 
 async def get_parsed_transaction(signature: str) -> dict | None:
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         return await _rpc(client, "getTransaction", [signature, {
             "encoding": "jsonParsed", "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
 
@@ -230,7 +231,7 @@ async def get_parsed_transaction(signature: str) -> dict | None:
 async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
     """Did `owner` buy `mint` itself (paid SOL), rather than receive it? Looks
     at the oldest transactions of its token account(s). Raises on RPC failure."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         accs = await _rpc(client, "getTokenAccountsByOwner", [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
         for acc in accs.get("value", []):
             if int(acc["account"]["data"]["parsed"]["info"]["tokenAmount"]["amount"]) <= 0:
@@ -246,7 +247,7 @@ async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
 
 async def get_sol_balance(owner: str) -> int:
     """SOL balance of `owner` in lamports. Raises on RPC failure."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         result = await _rpc(client, "getBalance", [owner, {"commitment": "confirmed"}])
     return int(result["value"])
 
@@ -254,7 +255,7 @@ async def get_sol_balance(owner: str) -> int:
 async def simulate_transaction(signed_tx_b64: str) -> dict:
     """Simulates a (signed or sig-verify-disabled) transaction. Used to
     confirm a token can actually be sold before buying it."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         result = await _rpc(
             client,
             "simulateTransaction",
@@ -270,7 +271,7 @@ async def get_token_accounts(owner: str) -> list[dict]:
     """Every token account of `owner` in both token programs:
     [{'address', 'mint', 'amount' (raw int), 'program'}]. Raises on RPC failure."""
     out = []
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         for program in TOKEN_PROGRAMS:
             result = await _rpc(client, "getTokenAccountsByOwner",
                                 [owner, {"programId": program}, {"encoding": "jsonParsed", "commitment": "confirmed"}])
@@ -282,14 +283,14 @@ async def get_token_accounts(owner: str) -> list[dict]:
 
 
 async def get_latest_blockhash() -> str:
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         result = await _rpc(client, "getLatestBlockhash", [{"commitment": "confirmed"}])
     return result["value"]["blockhash"]
 
 
 async def send_transaction(signed_tx_b64: str) -> str:
     """Sends a signed transaction with preflight on; returns the signature."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         return await _rpc(client, "sendTransaction",
                           [signed_tx_b64, {"encoding": "base64", "preflightCommitment": "confirmed"}])
 
@@ -297,7 +298,7 @@ async def send_transaction(signed_tx_b64: str) -> str:
 async def sol_change(signature: str, owner: str, tries: int = 3) -> int | None:
     """Lamports `owner` gained (+) or paid (-) in one confirmed transaction,
     fees included; None when the transaction cannot be read yet."""
-    async with httpx.AsyncClient() as client:
+    async with http.session() as client:
         for attempt in range(tries):
             tx = await _rpc(client, "getTransaction",
                             [signature, {"maxSupportedTransactionVersion": 1, "commitment": "confirmed",

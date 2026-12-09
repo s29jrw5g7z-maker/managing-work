@@ -12,6 +12,7 @@ import time
 import httpx
 
 from .config import CONFIG
+from .infra import http
 
 logger = logging.getLogger("desk.alerts")
 _tasks: set = set()
@@ -22,7 +23,7 @@ async def send(text: str, title: str = "Core Desk") -> None:
     if not CONFIG.ntfy_topic:
         return
     try:
-        async with httpx.AsyncClient() as client:
+        async with http.session() as client:
             await client.post(f"{CONFIG.ntfy_server.rstrip('/')}/{CONFIG.ntfy_topic}",
                               content=text.encode(), headers={"Title": title}, timeout=5)
     except Exception as exc:  # noqa: BLE001

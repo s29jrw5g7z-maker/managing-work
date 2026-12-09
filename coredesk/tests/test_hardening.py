@@ -140,9 +140,8 @@ def test_jupiter_calls_are_spaced(monkeypatch):
     async def fake_sleep(s):
         slept.append(s)
 
-    monkeypatch.setattr(jupiter.asyncio, "sleep", fake_sleep)
-    monkeypatch.setattr(jupiter, "_last_call", 0.0)
-    monkeypatch.setattr(jupiter, "_lock", asyncio.Lock())
+    from desk.infra import http
+    monkeypatch.setattr(http.asyncio, "sleep", fake_sleep)   # the shared limiter does the waiting
 
     async def two():
         await jupiter._throttle()

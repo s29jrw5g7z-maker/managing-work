@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 
 from .config import CONFIG
+from .infra import http
 
 BASE = "https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history"
 WSOL = "So11111111111111111111111111111111111111112"
@@ -130,7 +131,7 @@ async def pool_history(pool: str, limit: int = 100) -> list[dict]:
     if not key:
         raise HeliusError("geen Helius-key")
     try:
-        async with httpx.AsyncClient() as client:
+        async with http.session() as client:
             resp = await client.post(BASE, params={"api-key": key}, timeout=20,
                                      json={"address": pool, "limit": max(1, min(limit, 100)),
                                            "sortOrder": "desc", "commitment": "confirmed",

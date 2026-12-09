@@ -3,6 +3,7 @@ import asyncio
 import httpx
 import pytest
 
+from desk.infra import http
 from desk.sources import geckoterminal as gt
 
 
@@ -14,7 +15,7 @@ def test_429_pauses_instead_of_blocking(monkeypatch):
         calls.append(request.url.path)
         return httpx.Response(429)
 
-    monkeypatch.setattr(gt.httpx, "AsyncClient", lambda: real_client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(http, "_factory", lambda: real_client(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(gt, "_last_call", -1e9)
     gt._backoff.update(until=0.0, seconds=0.0)
     with pytest.raises(gt.Backoff):
@@ -31,7 +32,7 @@ def test_a_success_halves_the_pause_and_the_scout_skips_while_paused(monkeypatch
 
     from desk import scout
     real_client = httpx.AsyncClient
-    monkeypatch.setattr(gt.httpx, "AsyncClient", lambda: real_client(
+    monkeypatch.setattr(http, "_factory", lambda: real_client(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": []}))))
     monkeypatch.setattr(gt, "_last_call", -1e9)
     gt._backoff.update(until=0.0, seconds=240.0)

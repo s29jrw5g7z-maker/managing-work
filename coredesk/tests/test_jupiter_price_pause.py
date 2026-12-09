@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from desk import jupiter
+from desk.infra import http
 
 _real_get_prices = jupiter.get_prices   # conftest stubs it out for every test; this file tests the real one
 
@@ -28,7 +29,7 @@ class _Client:
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
-    monkeypatch.setattr(jupiter.httpx, "AsyncClient", _Client)
+    monkeypatch.setattr(http, "_factory", _Client)
     jupiter._price_pause.update(until=0.0, wait=0.0)
     _Client.calls, _Client.status = 0, 429
     yield
