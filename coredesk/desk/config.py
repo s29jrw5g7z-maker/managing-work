@@ -164,6 +164,10 @@ class Config:
     fc_hold_seconds: float = field(default_factory=lambda: _float("FC_HOLD_SECONDS", 12.0))
     fc_min_age_seconds: float = field(default_factory=lambda: _float("FC_MIN_AGE_SECONDS", 2.5))
     fc_min_buyers: int = field(default_factory=lambda: _int("FC_MIN_BUYERS", 8))
+    # 2026-12-09, user: "doe maar wel optie 2 alleen bij genoeg volume": 6 or 7 buyers is
+    # enough only when those buyers put at least FC_VOLUME_SOL into the curve (twice FC_MIN_SOL).
+    fc_volume_min_buyers: int = field(default_factory=lambda: _int("FC_VOLUME_MIN_BUYERS", 6))
+    fc_volume_sol: float = field(default_factory=lambda: _float("FC_VOLUME_SOL", 5.0))
     fc_min_sol: float = field(default_factory=lambda: _float("FC_MIN_SOL", 2.5))
     fc_max_sol: float = field(default_factory=lambda: _float("FC_MAX_SOL", 12.0))
     fc_min_ratio: float = field(default_factory=lambda: _float("FC_MIN_RATIO", 3.5))

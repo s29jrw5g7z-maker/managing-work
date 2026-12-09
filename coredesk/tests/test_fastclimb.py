@@ -153,3 +153,24 @@ def test_mayhem_uses_the_mayhem_fee_recipient():
         raise AssertionError("must refuse a mayhem trade without the mayhem fee recipient")
     except RuntimeError:
         pass
+
+
+def _climb(buyers, lamports_each):
+    e, m = fc.MomentumEngine(), k(1)
+    _launch(e, m, k(99), slot=10)
+    res = None
+    for i in range(buyers):
+        res = _buy(e, m, k(10 + i), lamports_each, 11 + i, 2.6 + i * 0.1, 4_000_000_000) or res
+    return e, res
+
+
+def test_six_buyers_only_on_high_volume():
+    # 6 buyers with 0.4 SOL each (2.4 SOL): too little volume, no trigger
+    e, res = _climb(6, 400_000_000)
+    assert res is None and e.passed == 0
+    # 6 buyers with 0.9 SOL each (5.4 SOL >= FC_VOLUME_SOL): trigger, marked as a volume pass
+    e, res = _climb(6, 900_000_000)
+    assert res and res[0] == "trigger" and res[2] == "volume" and e.passed_volume == 1
+    # 5 buyers never pass, however much volume
+    e, res = _climb(5, 2_000_000_000)
+    assert res is None

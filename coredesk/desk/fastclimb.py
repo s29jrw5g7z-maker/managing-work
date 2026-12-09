@@ -217,6 +217,7 @@ class MomentumEngine:
         self.active: dict[str, Launch] = {}
         self.launches_seen = 0
         self.passed = 0
+        self.passed_volume = 0  # passed with 6-7 buyers on high volume
         self.rejections: dict[str, int] = {k: 0 for k in REJECT_KEYS}
 
     def _reject(self, ln: Launch, reason: str, now: float) -> tuple[str, Launch, str]:
@@ -240,8 +241,11 @@ class MomentumEngine:
 
     def check(self, ln: Launch, now: float) -> tuple[bool, str]:
         age = max(now - ln.created_at, 1e-6)
-        if len(ln.buyers) < CONFIG.fc_min_buyers:
-            return False, "low_buyers"
+        n = len(ln.buyers)
+        if n < CONFIG.fc_min_buyers:
+            # Fewer buyers only on real volume: the buyers' own SOL, not the curve's start value.
+            if not (n >= CONFIG.fc_volume_min_buyers and ln.buy_sol >= CONFIG.fc_volume_sol):
+                return False, "low_buyers"
         sol = ln.rsol / LAMPORTS
         if not (CONFIG.fc_min_sol <= sol <= CONFIG.fc_max_sol):
             return False, "out_of_sol_range"
@@ -283,6 +287,9 @@ class MomentumEngine:
             if ok:
                 ln.state, ln.done_at = "triggered", now
                 self.passed += 1
+                if len(ln.buyers) < CONFIG.fc_min_buyers:
+                    self.passed_volume += 1
+                    return ("trigger", ln, "volume")
                 return ("trigger", ln, "")
         return None
 
@@ -871,8 +878,8 @@ class FastClimbSniperEngine:
             if now - last_report >= 300:
                 last_report = now
                 m = self.momentum
-                logger.info("fastclimb: seen=%d passed=%d open=%d closed=%d rejects=%s", m.launches_seen, m.passed,
-                            len(self.positions), len(self.closed),
+                logger.info("fastclimb: seen=%d passed=%d (volume %d) open=%d closed=%d rejects=%s", m.launches_seen,
+                            m.passed, m.passed_volume, len(self.positions), len(self.closed),
                             {k: v for k, v in m.rejections.items() if v})
             for verdict in self.momentum.sweep(now):
                 await self._fire("reject", verdict[1].mint, verdict[1].symbol, verdict[2])
