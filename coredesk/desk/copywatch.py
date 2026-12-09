@@ -25,6 +25,8 @@ WATCH_EVERY_SECONDS = 20
 SIGS_PER_WALLET = 10
 FRESH_BUY_SECONDS = 15 * 60     # older buys are history, not a signal
 KEEP_BUYS = 20
+TX_PER_POLL = 4                 # transaction reads per wallet per pass (RPC budget)
+FLOODED_BELOW_PCT = 5           # under 5% own transactions in the last 30+ reads: copying can't see this wallet
 COPY_MIN_SOL = 0.05             # smaller buys (top-ups, dust) are kept for the list but trigger nothing
 RETELL_SECONDS = 15 * 60        # one log line per wallet and coin per 15 minutes
 COPY = scout.COPY_SOURCE
@@ -89,25 +91,51 @@ def summary(address: str, now: float | None = None) -> dict:
     buys, sells = st.get("buys", []), st.get("sells", [])
     moves = [dict(b, side="buy") for b in buys] + [dict(s, side="sell") for s in sells]
     last = max(moves, key=lambda m: m["ts"]) if moves else None
-    return {"buys_today": sum(1 for b in buys if now - b["ts"] <= 86400),
+    payers = st.get("payers", [])
+    own_pct = round(100 * sum(payers) / len(payers)) if payers else None
+    return {"own_pct": own_pct, "flooded": len(payers) >= 30 and own_pct is not None and own_pct < FLOODED_BELOW_PCT,
+            "buys_today": sum(1 for b in buys if now - b["ts"] <= 86400),
             "sells_today": sum(1 for s in sells if now - s["ts"] <= 86400),
             "last": {"ts": last["ts"], "mint": last["mint"], "side": last["side"], "sol": last.get("sol"),
                      "symbol": SYMBOLS.get(last["mint"]) or ""} if last else None}
 
 
+def _payer(tx: dict) -> str | None:
+    keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
+    if not keys:
+        return None
+    return keys[0]["pubkey"] if isinstance(keys[0], dict) else keys[0]
+
+
 async def _wallet_moves(address: str, now: float) -> tuple[list[dict], list[dict]]:
+    """New buys and sells of one wallet. A signature counts as seen only once
+    its transaction was read: a failed or empty read is tried again next pass,
+    so a rate limit never loses a buy. At most TX_PER_POLL reads per wallet per
+    pass (newest first), so a wallet flooded by other people's transactions
+    cannot burn the RPC budget."""
     st = STATE.setdefault(address, {"seen": [], "buys": []})
     st.setdefault("sells", [])
+    st.setdefault("payers", [])          # last 50 reads: 1 = the wallet signed it, 0 = someone else did
     sigs = await rpc.recent_signatures(address, SIGS_PER_WALLET)
     first_look = not st["seen"]
-    new = [s for s in sigs if s["signature"] not in st["seen"] and not s.get("err")]
-    st["seen"] = ([s["signature"] for s in sigs] + st["seen"])[:50]
-    found, sold = [], []
-    for s in new:
+    seen = set(st["seen"])
+    found, sold, reads = [], [], 0
+    for s in sigs:
+        sig = s["signature"]
+        if sig in seen:
+            continue
         ts = s.get("blockTime") or now
-        if now - ts > FRESH_BUY_SECONDS:
-            continue  # history (also on the first look after a restart)
-        tx = await rpc.get_parsed_transaction(s["signature"])
+        if s.get("err") or now - ts > FRESH_BUY_SECONDS:
+            seen.add(sig); st["seen"].insert(0, sig)  # failed or history: nothing to copy
+            continue
+        if reads >= TX_PER_POLL:
+            break  # the rest next pass (if still fresh)
+        reads += 1
+        tx = await rpc.get_parsed_transaction(sig)
+        if not tx:
+            break  # not served yet: try again next pass
+        seen.add(sig); st["seen"].insert(0, sig)
+        st["payers"] = (st["payers"] + [1 if _payer(tx) == address else 0])[-50:]
         for mint, lamports in rpc.buys_in_tx(tx, address):
             buy = {"ts": ts, "mint": mint, "sol": round(lamports / 1e9, 4)}
             st["buys"] = (st["buys"] + [buy])[-KEEP_BUYS:]
@@ -116,6 +144,7 @@ async def _wallet_moves(address: str, now: float) -> tuple[list[dict], list[dict
             sell = {"ts": ts, "mint": mint}
             st["sells"] = (st["sells"] + [sell])[-KEEP_BUYS:]
             sold.append(sell)
+    st["seen"] = st["seen"][:100]
     if first_look:
         logger.info("copywatch: watching %s…%s", address[:4], address[-4:])
     return found, sold

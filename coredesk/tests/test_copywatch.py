@@ -162,3 +162,32 @@ def test_dust_buys_and_repeats_trigger_nothing(monkeypatch, watched):
     assert len(hits) == 2                     # the 0.001 SOL buy is not a signal
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM events WHERE kind='copy'").fetchone()[0] == 1
+
+
+def test_a_failed_read_is_retried_and_reads_are_capped(monkeypatch, watched):
+    db.init_db()
+    now = time.time()
+    sigs = [{"signature": f"s{i}", "blockTime": now - 5, "err": None} for i in range(8)]
+    served = {"ok": False}
+    reads = []
+
+    async def signatures(address, limit):
+        return sigs
+
+    async def get_tx(sig):
+        reads.append(sig)
+        return tx(payer="Spammer") if served["ok"] else None
+
+    monkeypatch.setattr(rpc, "recent_signatures", signatures)
+    monkeypatch.setattr(rpc, "get_parsed_transaction", get_tx)
+    asyncio.run(copywatch._wallet_moves(W, now))
+    assert reads == ["s0"] and "s0" not in copywatch.STATE[W]["seen"]     # not served yet: kept for later
+    served["ok"] = True
+    reads.clear()
+    asyncio.run(copywatch._wallet_moves(W, now))
+    assert reads == ["s0", "s1", "s2", "s3"]                              # at most 4 reads per pass
+    for _ in range(10):
+        sigs[:] = [{"signature": f"x{_}{i}", "blockTime": now - 5, "err": None} for i in range(8)]
+        asyncio.run(copywatch._wallet_moves(W, now))
+    s = copywatch.summary(W, now)
+    assert s["own_pct"] == 0 and s["flooded"]                            # only other people's transactions

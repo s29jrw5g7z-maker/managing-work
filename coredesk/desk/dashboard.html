@@ -559,7 +559,9 @@ function renderCopyWallets(ws){
   (cwAll?ws:ws.slice(0,4)).forEach(w=>{ const short=w.address.slice(0,4)+"…"+w.address.slice(-4);
     const L=w.last, now=Date.now()/1000;
     const sub=(w.label?short:"wallet")+(L?` · ${L.side==="sell"?"verkocht":"kocht"} $${L.symbol||L.mint.slice(0,6)}`
-      +(L.sol?` (${L.sol.toFixed(2)} SOL)`:"")+` · ${ago(L.ts,now)} geleden`+(L.copied?" · bot kocht mee":""):" · nog geen koop gezien");
+      +(L.sol?` (${L.sol.toFixed(2)} SOL)`:"")+` · ${ago(L.ts,now)} geleden`+(L.copied?" · bot kocht mee":""):" · nog geen koop gezien")
+      +(w.flooded?" · ⚠ overspoeld door andermans transacties: live kopiëren ziet deze wallet niet":"")
+      +(w.own_pct!=null&&!w.flooded?` · ${w.own_pct}% eigen tx`:"");
     const it=item(w.label||w.address, w.label||short, sub,
       String(w.buys_today||0), "kopen 24u", L&&L.side==="sell"?"cw-sell":"cw-buy");
     const x=el("button","cw-x","✕"); x.setAttribute("aria-label","Verwijder "+short);
