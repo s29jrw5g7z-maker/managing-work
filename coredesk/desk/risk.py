@@ -1,6 +1,7 @@
 """Risk: every cycle, for every open position. Stop at -6% from entry; once a
-position is +12%, a trailing stop 6% below the peak, wider for big runners
-(10% from a +30% peak, at least +20% kept; 15% from +60%, at least +40% kept). A stop fills at
+position is +12%, a trailing stop 10% below the peak (at least +4% kept),
+20% kept from a +30% peak, and 15% below the peak from +60% (at least +40%
+kept). A stop fills at
 whatever price is left, so a crash can lose far more than 6%."""
 from __future__ import annotations
 
@@ -49,7 +50,10 @@ def exit_reason(entry: float, peak: float, price: float, armed: bool) -> tuple[s
 # winst"). The trail widens as the peak rises, so a strong runner is not sold
 # on the first 6% dip, and a floor locks in part of the gain at each step.
 # (peak gain %, trail % below the peak, minimum locked gain %)
-TRAIL_TIERS = ((60.0, 15.0, 40.0), (30.0, 10.0, 20.0))
+# 2026-12-09 morning, user: "Veel dikke winsten niet zo snel eruit": winners
+# left at +7% to +14% because a 6% trail sold on the first normal dip. From a
+# +12% peak the trail is now 10% (never below +4%, so a winner stays a winner).
+TRAIL_TIERS = ((60.0, 15.0, 40.0), (30.0, 10.0, 20.0), (12.0, 10.0, 4.0))
 
 
 def trailing_stop_price(entry: float, peak: float) -> float:

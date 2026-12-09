@@ -65,8 +65,10 @@ def test_buys_per_hour(fakes, good):
 @pytest.mark.parametrize("entry, peak, price, armed, expect", [
     (1.0, 1.0, 0.94, False, ("stop_loss", False)),
     (1.0, 1.0, 1.12, False, (None, True)),
-    (1.0, 1.25, 1.17, True, ("trailing_stop", True)),   # +25% peak: 6% trail
-    (1.0, 1.25, 1.18, True, (None, True)),
+    (1.0, 1.25, 1.17, True, (None, True)),               # +25% peak: 10% trail, room for a normal dip
+    (1.0, 1.25, 1.12, True, ("trailing_stop", True)),
+    (1.0, 1.14, 1.05, True, (None, True)),               # +14% peak: never below +4%
+    (1.0, 1.14, 1.04, True, ("trailing_stop", True)),
     (1.0, 1.30, 1.22, True, (None, True)),               # +30% peak: room to run, keeps at least +20%
     (1.0, 1.30, 1.20, True, ("trailing_stop", True)),
     (1.0, 1.50, 1.36, True, (None, True)),               # 10% under the peak
