@@ -122,6 +122,10 @@ def connect():
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        try:  # added 2026-12-09: half sold at the take-profit, the rest runs
+            conn.execute("ALTER TABLE positions ADD COLUMN tp1_done INTEGER DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # already there
 
 
 def _j(obj) -> str:
@@ -181,6 +185,13 @@ def update_position(mint: str, peak_price_usd: float, last_price_usd: float, tra
     with connect() as conn:
         conn.execute("UPDATE positions SET peak_price_usd=?, last_price_usd=?, trailing_armed=? WHERE mint=?",
                      (peak_price_usd, last_price_usd, int(trailing_armed), mint))
+
+
+def take_partial(mint: str, size_left: float, costs_left: float | None) -> None:
+    """Part of the position was sold at the take-profit: keep the rest open."""
+    with connect() as conn:
+        conn.execute("UPDATE positions SET size_sol=?, entry_costs_sol=?, tp1_done=1 WHERE mint=?",
+                     (size_left, costs_left, mint))
 
 
 def close_position(mint: str) -> None:

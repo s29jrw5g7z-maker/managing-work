@@ -15,7 +15,15 @@ from .sources import dexscreener
 logger = logging.getLogger("desk.risk")
 
 REASON_NL = {"stop_loss": "stop -6%", "trailing_stop": "trailing stop", "manual_flatten": "alles verkocht",
-             "copy_exit": "gevolgde wallet verkocht"}
+             "copy_exit": "gevolgde wallet verkocht",
+             "take_profit": "winst gepakt, helft"}
+
+# The sniper's +104% (2026-12-09, "I made it up") came from selling most of the
+# coin at a big gain and letting the rest trail. The user: "Gebruik deze winst
+# hoe je dat hebt gedaan". The desk does the same: at +30% half is sold at once,
+# the other half keeps the normal trail (10% under the peak, never below +20%).
+TP1_PCT = 30.0
+TP1_SELL_FRACTION = 0.5
 
 
 def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
@@ -66,6 +74,27 @@ def trailing_stop_price(entry: float, peak: float) -> float:
 
 
 SOLD = {"simulated", "Success", "filled"}
+
+
+async def _take_profit(pos, price: float, pnl_pct: float) -> dict | None:
+    """Sells TP1_SELL_FRACTION of the position and keeps the rest open."""
+    try:
+        res = await executor.sell(pos["mint"], pos["size_sol"], price, "take_profit", fraction=TP1_SELL_FRACTION)
+    except Exception as exc:  # noqa: BLE001
+        res = {"status": f"error {type(exc).__name__}"}
+    if res.get("status") not in SOLD:
+        logger.warning("take-profit of %s failed (%s), next cycle tries again", pos["mint"], res.get("status"))
+        return None
+    size = pos["size_sol"] or 0.0
+    part = size * TP1_SELL_FRACTION
+    if res.get("sol_out") and part > 0:
+        pnl_pct = (res["sol_out"] / part - 1) * 100
+    costs = pos["entry_costs_sol"]
+    sold = {**dict(pos), "size_sol": part, "entry_costs_sol": costs * TP1_SELL_FRACTION if costs else costs}
+    action = record_exit(sold, "take_profit", price, pnl_pct)
+    db.take_partial(pos["mint"], size - part, costs * (1 - TP1_SELL_FRACTION) if costs else costs)
+    _amounts.pop(pos["mint"], None)  # fewer tokens now: read the balance again
+    return action
 
 
 async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float) -> dict | None:
@@ -164,6 +193,13 @@ async def _quote_pnl(pos) -> float | None:
     return (out / 1e9 / size - 1) * 100 if out else None
 
 
+def _tp1_done(pos) -> bool:
+    try:
+        return bool(pos["tp1_done"])
+    except (IndexError, KeyError):
+        return False
+
+
 async def check_all() -> list[dict]:
     positions = [p for p in db.open_positions() if p["mode"] != "pump"]  # sniper positions are managed by fastclimb
     if not positions:
@@ -198,6 +234,11 @@ async def check_all() -> list[dict]:
         if not reason and copywatch.copied_sellers(pos["mint"], pos["entry_ts"] or 0):
             reason = "copy_exit"  # the wallet we copied is out: so are we ("same exit")
         db.update_position(pos["mint"], peak, price, armed)
+        if not reason and not _tp1_done(pos) and (price - entry) / entry * 100 >= TP1_PCT:
+            action = await _take_profit(pos, price, (price - entry) / entry * 100)
+            if action:
+                actions.append(action)
+            continue
         if reason:
             action = await _sell_and_close(pos, reason, price, (price - entry) / entry * 100 if entry else 0.0)
             if action:

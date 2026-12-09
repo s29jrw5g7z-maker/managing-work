@@ -100,7 +100,8 @@ async def _sol_received(result: dict, taker: str) -> float | None:
 EXIT_RETRY_SLIPPAGE_BPS = 1500  # second try of an exit: up to 15% slippage
 
 
-async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str) -> dict:
+async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str, fraction: float = 1.0) -> dict:
+    """Sells the whole token balance, or `fraction` of it (take-profit)."""
     if not CONFIG.live_trading:
         db.log_order(mint, "sell", "paper", size_sol, price_usd, CONFIG.slippage_bps, None, "simulated",
                      {"reason": reason})
@@ -116,6 +117,8 @@ async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str)
 
     taker = wallet.public_key()
     amount = await rpc.get_token_balance_raw(taker, mint)
+    if 0 < fraction < 1:
+        amount = int(amount * fraction)
     if amount <= 0:
         db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
                      {"reason": reason, "error": "no token balance"})
