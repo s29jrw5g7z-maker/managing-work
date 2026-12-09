@@ -64,19 +64,15 @@ def test_buys_per_hour(fakes, good):
 
 @pytest.mark.parametrize("entry, peak, price, armed, expect", [
     (1.0, 1.0, 0.94, False, ("stop_loss", False)),
-    (1.0, 1.0, 1.12, False, (None, True)),
-    (1.0, 1.25, 1.17, True, (None, True)),               # +25% peak: 10% trail, room for a normal dip
-    (1.0, 1.25, 1.12, True, ("trailing_stop", True)),
-    (1.0, 1.14, 1.05, True, (None, True)),               # +14% peak: never below +4%
-    (1.0, 1.14, 1.04, True, ("trailing_stop", True)),
-    (1.0, 1.30, 1.22, True, (None, True)),               # +30% peak: room to run, keeps at least +20%
-    (1.0, 1.30, 1.20, True, ("trailing_stop", True)),
-    (1.0, 1.50, 1.36, True, (None, True)),               # 10% under the peak
-    (1.0, 1.50, 1.35, True, ("trailing_stop", True)),
-    (1.0, 2.00, 1.71, True, (None, True)),               # +100% peak: 15% trail
-    (1.0, 2.00, 1.70, True, ("trailing_stop", True)),
-    (1.0, 1.60, 1.40, True, ("trailing_stop", True)),    # +60% peak: never below +40%
-    (1.0, 1.05, 1.0, False, (None, False)),
+    (1.0, 1.0, 1.12, False, (None, False)),              # +12%: no trail yet, hold
+    (1.0, 1.60, 1.20, False, (None, False)),             # +60% peak dipping to +20%: still hold
+    (1.0, 1.0, 2.00, False, (None, True)),               # doubled: trail arms
+    (1.0, 2.00, 1.51, True, (None, True)),               # +100% peak: 25% trail, never below +50%
+    (1.0, 2.00, 1.50, True, ("trailing_stop", True)),
+    (1.0, 2.60, 2.09, True, (None, True)),               # +160% peak: 20% trail
+    (1.0, 2.60, 2.08, True, ("trailing_stop", True)),
+    (1.0, 2.50, 2.01, True, (None, True)),               # +150% peak: never below +100%
+    (1.0, 2.50, 2.00, True, ("trailing_stop", True)),
 ])
 def test_exit_rules(entry, peak, price, armed, expect):
     assert risk.exit_reason(entry, peak, price, armed) == expect
