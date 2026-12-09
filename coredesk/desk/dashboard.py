@@ -270,6 +270,8 @@ def build_state() -> dict:
 
     reasons: dict[str, int] = {}
     for row in day_cards:
+        if row["text"] == "watched":  # same coin as its reject card; count the reason once
+            continue
         key = reason_key(_data(row).get("steps", []))
         if key:
             reasons[key] = reasons.get(key, 0) + 1

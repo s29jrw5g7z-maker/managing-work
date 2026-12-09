@@ -6,7 +6,7 @@ import time
 import pytest
 
 from conftest import rows
-from desk import dashboard, db, loop, report, risk
+from desk import agents, dashboard, db, loop, report, risk
 from desk.config import CONFIG
 
 
@@ -138,3 +138,52 @@ def test_stop_fires_on_jupiter_price_while_dexscreener_lags(monkeypatch):
     monkeypatch.setattr(jupiter, "get_prices", jup)
     actions = asyncio.run(risk.check_all())
     assert actions and actions[0]["reason"] == "stop_loss" and round(actions[0]["pnl_pct"], 1) == -8.0
+
+
+async def _evaluate_and_watch(c):
+    r = await loop.evaluate(c)
+    await asyncio.gather(*list(loop._watch_tasks))
+    return r
+
+
+def test_rejected_coin_still_goes_through_all_8_agents(fakes, good):
+    # 2026-12-09, user: "Zorg dat de coin door alle 8 agents gaat"; votes only, never a buy
+    fakes["dev_balance"] = 10**8
+    loop._last_watch[0] = 0.0
+    r = asyncio.run(_evaluate_and_watch(good))
+    assert r["outcome"] == "reject"
+    agents_voted = {a for (a,) in rows("SELECT agent FROM votes WHERE mint='MINT1'")}
+    assert agents_voted == set(agents.AGENTS) and len(agents_voted) == 8
+    cards = rows("SELECT text, data_json FROM events WHERE kind='card' ORDER BY id")
+    assert [t for t, _ in cards] == ["reject", "watched"]
+    assert json.loads(cards[1][1])["steps"][-1] == "Geen koop: het filter wees deze coin af"
+    assert db.open_positions() == [] and rows("SELECT * FROM orders") == []
+
+
+def test_thin_market_rejects_are_sampled(fakes, good):
+    good.liquidity_usd = 1000.0           # first market step: min_liquidity
+    loop._last_watch[0] = 0.0
+    asyncio.run(_evaluate_and_watch(good))
+    assert rows("SELECT COUNT(DISTINCT agent) FROM votes")[0][0] == 8
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM votes"); conn.execute("DELETE FROM decisions")
+    asyncio.run(_evaluate_and_watch(good))   # within WATCH_EVERY_SECONDS: no second look
+    assert rows("SELECT COUNT(*) FROM votes")[0][0] == 0
+
+
+def test_watch_evidence_from_rugcheck(fakes, good):
+    from conftest import report as rc_report
+    rep = rc_report(totalHolders=900, creatorBalance=20_000_000, token={"supply": 1_000_000_000})
+    rep["topHolders"] = [{"address": "H1", "owner": "O1", "pct": 4.0}, {"address": "H2", "owner": "O2", "pct": 3.0}]
+
+    async def fake(_):
+        return rep
+    import desk.guard as g
+    orig = g.rugcheck.get_report
+    g.rugcheck.get_report = fake
+    try:
+        ev = asyncio.run(g.watch_evidence(good))
+    finally:
+        g.rugcheck.get_report = orig
+    assert ev["largest_holder_pct"] == 4.0 and ev["top10_pct"] == 7.0 and ev["dev_pct"] == pytest.approx(2.0)

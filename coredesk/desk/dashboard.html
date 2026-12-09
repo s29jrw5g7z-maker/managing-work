@@ -399,7 +399,7 @@ function coinCard(st){
     return;
   }
   if(!last){ c.appendChild(el("div","empty","Nog niets bekeken. Start de bot: python main.py run --dashboard")); return; }
-  const labels={reject:"afgewezen",pass_no_buy:"geen koop",would_buy:"zou kopen",blocked:"kill switch",bought:"gekocht",error:"fout"};
+  const labels={reject:"afgewezen",pass_no_buy:"geen koop",would_buy:"zou kopen",blocked:"kill switch",bought:"gekocht",error:"fout",watched:"meegekeken"};
   const hd=el("div","hd"); hd.appendChild(avatar(last.symbol)); hd.appendChild(el("div","sym",sym(last.symbol)));
   if(last.mcap) hd.appendChild(el("span","sub","mc $"+Math.round(last.mcap).toLocaleString("nl-NL")));
   hd.appendChild(el("div","sp")); const p=el("span","pill",labels[last.result]||last.result);
@@ -507,7 +507,7 @@ function render(st){
 
   const dn=$("done"); clear(dn);
   if(!st.done.length) dn.appendChild(el("div","empty","Nog niets afgerond"));
-  const lab={reject:"afgewezen",pass_no_buy:"geen koop",would_buy:"zou kopen",blocked:"kill switch",bought:"gekocht",error:"fout"};
+  const lab={reject:"afgewezen",pass_no_buy:"geen koop",would_buy:"zou kopen",blocked:"kill switch",bought:"gekocht",error:"fout",watched:"meegekeken"};
   st.done.forEach(d=>{ const last=(d.steps||[]).slice(-1)[0]||""; const yes=(d.votes||[]).filter(v=>v.vote==="yes").length;
      dn.appendChild(item(d.symbol, sym(d.symbol), last, lab[d.result]||d.result, d.votes&&d.votes.length?yes+"/8 ja":"guard", d.result==="bought"?"up":(d.result==="reject"?"dn":""))); });
 

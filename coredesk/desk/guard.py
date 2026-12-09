@@ -202,6 +202,33 @@ async def mint_check(mint: str) -> float:
     return supply
 
 
+async def watch_evidence(c: Candidate) -> dict:
+    """Best-effort HOLD and DEV data for a coin the filter rejected, so all 8 agents can look at it.
+    Only RugCheck (cached 5 minutes); a missing field leaves that agent abstaining. Never used to buy."""
+    try:
+        report = await rugcheck.get_report(c.mint)
+    except Exception:  # noqa: BLE001
+        return {}
+    ev: dict = {}
+    rc = rugcheck_holders(report, pool_accounts(report, c.pool_address))
+    if rc is not None:
+        ev.update(largest_holder_pct=rc[0], top10_pct=rc[1], holders_total=report.get("totalHolders"),
+                  holders_checked="RugCheck")
+    try:
+        supply = float((report.get("token") or {}).get("supply") or 0)
+    except (TypeError, ValueError):
+        supply = 0.0
+    if supply > 0:
+        try:
+            dev = float(report.get("creatorBalance") or 0) / supply * 100
+        except (TypeError, ValueError):
+            dev = None
+        if dev is not None:
+            ev.update(dev_pct=dev, bundle_pct=bundle_pct(report, supply),
+                      insider_networks=len(report.get("insiderNetworks") or []))
+    return ev
+
+
 async def check(c: Candidate, steps: list[str]) -> dict:
     ev: dict = {}
 

@@ -25,6 +25,7 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - `coredesk/` is a clean 8-agent bot (FEED, RANK, SURGE, ALPHA, COPY, HOLD, WHALE, DEV -> core -> execute) built from the user's videos. It shares no code or database with `grokbot/`; keep it that way. Run its commands from `coredesk/`; tests: `python -m pytest -q tests`.
 - The fixed rules above apply to it as well. Its core decides in Python (0 no-votes and at least MIN_AGREE yes-votes); Claude may only veto, and a Claude failure while a key is set means no buy.
 - Hosting is Railway from the user's iPhone (`coredesk/IPHONE.md`, `coredesk/Dockerfile`). The dashboard needs `DASHBOARD_TOKEN` off-localhost; pause and flatten are dashboard buttons (`/api/pause`, `/api/flatten`, cookie + `X-Desk` header).
+- Since 2026-12-09 (user: "Zorg dat de coin door alle 8 agents gaat") a coin the filter rejects is still shown to all 8 agents: votes and a "meegekeken" card only, never a core decision or a buy (`maybe_watch` in `desk/loop.py`). Thin-market rejects are sampled once per `WATCH_EVERY_SECONDS` (30) to spare API budgets.
 - Read `coredesk/LESSONS.md` before changing coredesk, and add a dated line to it when something new is learned.
 - RPC error messages must never include the RPC URL (a Helius URL carries the API key); see `RPCError` in `coredesk/desk/rpc.py` and `HeliusError` in `coredesk/desk/helius.py` (WHALE and ALPHA, Parsed Events).
 
