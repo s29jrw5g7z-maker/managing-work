@@ -73,8 +73,14 @@ def main() -> None:
             need = position_size_lamports() / LAMPORTS_PER_SOL + CONFIG.live_sol_reserve
             print(f"LIVE: burner {pub} heeft {bal:.4f} SOL; per trade {need - CONFIG.live_sol_reserve:.4f} SOL "
                   f"+ {CONFIG.live_sol_reserve} SOL reserve")
+            # Open positions need the bot running to be stopped out, so a wallet that can pay the
+            # sell fees starts; each buy checks its own size + reserve again (executor.buy).
+            if bal < CONFIG.live_sol_reserve:
+                raise SystemExit(f"LIVE: te weinig SOL op {pub} ({bal:.4f}, nodig minstens "
+                                 f"{CONFIG.live_sol_reserve} voor de fees). Gestopt.")
             if bal < need:
-                raise SystemExit(f"LIVE: te weinig SOL op {pub} ({bal:.4f}, nodig minstens {need:.4f}). Gestopt.")
+                print(f"LIVE: {bal:.4f} SOL is minder dan een trade ({need:.4f}); de bot bewaakt de open "
+                      f"posities en koopt pas weer als er genoeg SOL vrij is.")
         if a.dashboard:
             import threading
 
