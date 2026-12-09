@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
+from . import agents, callout, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -297,6 +297,7 @@ def build_state() -> dict:
         "paused": loop.paused(),
         "flatten_pending": loop.flatten_requested(),
         "connections": connections(),
+        "callouts": callout.recent(),
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": speed,
         "learn": learn.scorecard(learn_votes, learn_shadows),
@@ -422,6 +423,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, json.dumps(build_state(), default=str).encode(), "application/json")
             except Exception as exc:  # noqa: BLE001
                 self._send(500, json.dumps({"error": type(exc).__name__}).encode(), "application/json")
+        elif path == "/api/callout":
+            from . import callout
+            d = callout.draft((query.get("mint") or [""])[0])
+            self._send(200 if d else 404, json.dumps(d or {"error": "onbekende coin"}).encode(), "application/json")
         elif path == "/api/fastclimb":
             from . import fastclimb
             self._send(200, json.dumps(fastclimb.current_report() or {"status": "OFF"}, default=str).encode(),
