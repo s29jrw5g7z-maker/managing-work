@@ -128,6 +128,15 @@ async def _fetch_prices(mints: list[str]) -> tuple[list | None, dict | None]:
     return tuple(await asyncio.gather(dex(), jupiter_prices()))
 
 
+async def current_price(mint: str) -> float | None:
+    """The price the stop will be measured with (lower of DexScreener and
+    Jupiter), right now. The buy records this as the entry, so the stop
+    starts from the same yardstick instead of a discovery price seconds or
+    minutes old (RUMORS 2026-12-09 was stopped 2 s after its buy at "-6.1%")."""
+    pairs, jup = await _fetch_prices([mint])
+    return exit_price(dexscreener.best_pair_for_mint(pairs or [], mint), (jup or {}).get(mint))
+
+
 _amounts: dict[str, int] = {}   # mint -> token amount held (fixed while the position is open)
 QUOTE_BELOW_PCT = 3.0           # quote positions the screen shows under +3%: a lagging feed hides a drop
 

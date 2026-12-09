@@ -149,6 +149,10 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
                 alerts.notify(f"Kill switch: {blocked}. Geen nieuwe buys, exits lopen door.", key=f"kill:{blocked}",
                               every_seconds=3600)
             return {"mint": c.mint, "symbol": c.symbol, "outcome": "blocked", "why": blocked}
+        if CONFIG.live_trading:
+            fresh = await risk.current_price(c.mint)
+            if fresh:
+                c.price_usd = fresh  # the entry the stop measures from: same source as the risk loop
         try:
             res = await executor.buy(c, ev.get("round_trip_loss_pct"), agree=decision["agree"])
         except Exception as exc:  # noqa: BLE001  fail closed
