@@ -20,9 +20,25 @@ class ExecutionRejected(Exception):
 TX_LOCK = asyncio.Lock()  # a live buy and the closing of empty token accounts never overlap
 
 
+def compounder_size(free_lamports: int) -> int:
+    """COMPOUNDER_PCT of the free SOL; 0 when that is under COMPOUNDER_MIN_SOL."""
+    size = int(max(0, free_lamports) * CONFIG.compounder_pct / 100)
+    return size if size >= int(CONFIG.compounder_min_sol * LAMPORTS_PER_SOL) else 0
+
+
+def _paper_free_lamports() -> int:
+    from .guard import effective_stack_sol
+    used = sum(float(p["size_sol"] or 0) for p in db.open_positions())
+    return int((effective_stack_sol() - used) * LAMPORTS_PER_SOL)
+
+
 async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int | None = None,
               size_lamports: int | None = None) -> dict:
     size_lamports = size_lamports or position_size_lamports()
+    if CONFIG.compounder_pct > 0 and not CONFIG.live_trading:
+        size_lamports = compounder_size(_paper_free_lamports())
+        if not size_lamports:
+            raise ExecutionRejected("compounder: te weinig vrije SOL")
     size_sol = size_lamports / LAMPORTS_PER_SOL
 
     if not CONFIG.live_trading:
@@ -45,6 +61,9 @@ async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int
     taker = wallet.public_key()
     reserve = int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL)
     balance = await rpc.get_sol_balance(taker)
+    if CONFIG.compounder_pct > 0:
+        size_lamports = compounder_size(balance - reserve) or size_lamports
+        size_sol = size_lamports / LAMPORTS_PER_SOL
     if balance < size_lamports + reserve:
         db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",
                      {"sol_balance": balance / LAMPORTS_PER_SOL, "reserve_sol": CONFIG.live_sol_reserve})

@@ -138,6 +138,16 @@ class Config:
     # capped at COMPOUND_MAX_MULTIPLE x the base stack. Off by default; set COMPOUND=true to turn it on.
     compound: bool = field(default_factory=lambda: _bool("COMPOUND", False))
     compound_max_multiple: float = field(default_factory=lambda: _float("COMPOUND_MAX_MULTIPLE", 3.0))
+    # Compounder (2026-12-09, user chose "Precies als de video"): every buy is this % of the
+    # free SOL (wallet minus reserve), so wins roll into the next buy. 0 = off (fixed size).
+    compounder_pct: float = field(default_factory=lambda: _float("COMPOUNDER_PCT", 0.0))
+    compounder_min_sol: float = field(default_factory=lambda: _float("COMPOUNDER_MIN_SOL", 0.02))
+    # "video": no half-sale at +30%, no break-even; the trail arms at TRAILING_TRIGGER_PCT and
+    # sells TRAILING_STOP_PCT below the peak. Empty = the desk's own tiers (risk.py).
+    risk_profile: str = field(default_factory=lambda: os.getenv("RISK_PROFILE", "").strip().lower())
+    # The desk sells everything and pauses itself once the wallet (SOL + open positions) is
+    # worth this many SOL. 0 = off.
+    goal_stop_sol: float = field(default_factory=lambda: _float("GOAL_STOP_SOL", 0.0))
     stop_loss_pct: float = field(default_factory=lambda: _float("STOP_LOSS_PCT", -6.0))
     trailing_trigger_pct: float = field(default_factory=lambda: _float("TRAILING_TRIGGER_PCT", 12.0))
     trailing_stop_pct: float = field(default_factory=lambda: _float("TRAILING_STOP_PCT", 6.0))
@@ -214,6 +224,8 @@ class Config:
     wallet_goal_usd: float = field(default_factory=lambda: _float("WALLET_GOAL_USD", 500.0))
     wallet_goal_flag_path: str = field(default_factory=lambda: os.getenv("WALLET_GOAL_FLAG_PATH",
                                                                         _data_path("GOAL_SENT")))
+    goal_stop_flag_path: str = field(default_factory=lambda: os.getenv("GOAL_STOP_FLAG_PATH",
+                                                                      _data_path("GOAL_STOP")))
     flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", _data_path("FLATTEN")))
     pause_flag_path: str = field(default_factory=lambda: os.getenv("PAUSE_FLAG_PATH", _data_path("PAUSE")))
     # Unix time: a pause flag older than this is removed at startup (a restart

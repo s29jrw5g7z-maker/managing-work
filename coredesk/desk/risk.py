@@ -61,9 +61,20 @@ def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
     return {"mint": pos["mint"], "symbol": pos["symbol"], "reason": reason, "pnl_pct": pnl_pct, "net_sol": net}
 
 
+def video_profile() -> bool:
+    """2026-12-09 23:35, user chose "Precies als de video" (Chief of Staff /
+    Grok Bot: trail 12%, stop -18%, max 2 open): no half-sale, no break-even,
+    the trail arms at TRAILING_TRIGGER_PCT and sells TRAILING_STOP_PCT under the peak."""
+    return CONFIG.risk_profile == "video"
+
+
 def exit_reason(entry: float, peak: float, price: float, armed: bool) -> tuple[str | None, bool]:
     pnl = (price - entry) / entry * 100 if entry else 0.0
-    if not armed and pnl >= ARM_PCT:
+    peak_pnl = (peak - entry) / entry * 100 if entry and peak else 0.0
+    if video_profile():
+        if not armed and max(pnl, peak_pnl) >= CONFIG.trailing_trigger_pct:
+            armed = True
+    elif not armed and pnl >= ARM_PCT:
         armed = True
     if pnl <= CONFIG.stop_loss_pct:
         return "stop_loss", armed
@@ -85,6 +96,8 @@ TRAIL_TIERS = ((150.0, 20.0, 100.0), (100.0, 25.0, 50.0))
 
 
 def trailing_stop_price(entry: float, peak: float) -> float:
+    if video_profile():
+        return peak * (1 - CONFIG.trailing_stop_pct / 100)
     gain = (peak - entry) / entry * 100 if entry else 0.0
     for min_gain, trail, floor in TRAIL_TIERS:
         if gain >= min_gain:
@@ -276,7 +289,7 @@ async def check_all() -> list[dict]:
         entry = pos["entry_price_usd"] or price
         peak = max(pos["peak_price_usd"] or entry, price)
         reason, armed = exit_reason(entry, peak, price, bool(pos["trailing_armed"]))
-        tp1 = _tp1_done(pos)
+        tp1 = _tp1_done(pos) and not video_profile()
         if not reason and tp1 and (price - entry) / entry * 100 <= BREAK_EVEN_PCT:
             reason = "break_even"
         if not reason and pos["mint"] == target:
@@ -289,7 +302,7 @@ async def check_all() -> list[dict]:
         if not reason and copywatch.copied_sellers(pos["mint"], pos["entry_ts"] or 0):
             reason = "copy_exit"  # the wallet we copied is out: so are we ("same exit")
         db.update_position(pos["mint"], peak, price, armed)
-        if not reason and not tp1 and (price - entry) / entry * 100 >= TP1_PCT:
+        if not reason and not tp1 and not video_profile() and (price - entry) / entry * 100 >= TP1_PCT:
             action = await _take_profit(pos, price, (price - entry) / entry * 100)
             if action:
                 actions.append(action)

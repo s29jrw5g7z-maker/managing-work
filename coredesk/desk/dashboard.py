@@ -466,8 +466,11 @@ def build_state() -> dict:
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
                  | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("net_pnl_sol"),
                     "worst": (r["worst"] or {}).get("symbol"), "worst_sol": (r["worst"] or {}).get("net_pnl_sol")},
-        "rules": {"size_pct": CONFIG.position_size_pct, "stop": CONFIG.stop_loss_pct,
-                  "trail_after": risk.ARM_PCT, "trail": risk.TRAIL_TIERS[-1][1],
+        "rules": {"size_pct": CONFIG.compounder_pct or CONFIG.position_size_pct,
+                  "compounder": CONFIG.compounder_pct > 0, "goal_sol": CONFIG.goal_stop_sol,
+                  "stop": CONFIG.stop_loss_pct,
+                  "trail_after": CONFIG.trailing_trigger_pct if risk.video_profile() else risk.ARM_PCT,
+                  "trail": CONFIG.trailing_stop_pct if risk.video_profile() else risk.TRAIL_TIERS[-1][1],
                   "max_open": CONFIG.max_open_positions, "max_hour": CONFIG.max_trades_per_hour,
                   "daily": CONFIG.daily_loss_limit_pct},
     }

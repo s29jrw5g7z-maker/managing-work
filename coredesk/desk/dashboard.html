@@ -630,7 +630,7 @@ function render(st){
   $("sub").textContent=(st.paused?"gepauzeerd":(st.mode==="live"?"live":"papier"))+" · bijgewerkt "+new Date(st.now*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
   $("pulse").className="pulse"+(st.paused?" off":"");
 
-  const r=st.rules; $("rules").textContent=`Regels: ${r.size_pct}% per trade · stop ${r.stop}% · trailing ${r.trail}% onder de top na +${r.trail_after}% · max ${r.max_open} open · max ${r.max_hour} buys/uur · daglimiet -${r.daily}%.`;
+  const r=st.rules; $("rules").textContent=`Regels: ${r.size_pct}% ${r.compounder?"van de vrije SOL":""} per trade · stop ${r.stop}% · trailing ${r.trail}% onder de top na +${r.trail_after}% · max ${r.max_open} open · max ${r.max_hour} buys/uur · daglimiet -${r.daily}%${r.goal_sol?` · stopt bij ${r.goal_sol} SOL`:""}.`;
 
   const cl=$("connlist"); clear(cl);
   st.connections.forEach(c=>{ const row=el("div","cn"); row.appendChild(el("div","dot"+(c.ok?" ok":""))); const m=el("div");

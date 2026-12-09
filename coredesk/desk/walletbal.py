@@ -105,6 +105,31 @@ def check_goal(now: float | None = None) -> bool:
     return True
 
 
+def check_goal_stop() -> bool:
+    """GOAL_STOP_SOL reached (SOL plus open positions): pause the desk and sell
+    everything, once per goal (user plan 2026-12-09: "First double my wallets size",
+    then decide; the video's desk "stops itself" at its goal)."""
+    from . import alerts, db
+    goal, sol = CONFIG.goal_stop_sol, _state["sol"]
+    if goal <= 0 or sol is None:
+        return False
+    tokens = _state["tokens_sol"] if _state["tokens_sol"] is not None else open_value_sol()
+    worth = sol + tokens
+    flag = Path(CONFIG.goal_stop_flag_path)
+    if worth < goal or (flag.exists() and flag.read_text().strip() == f"{goal:.4f}"):
+        return False
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text(f"{goal:.4f}")
+    Path(CONFIG.pause_flag_path).touch()
+    Path(CONFIG.flatten_flag_path).touch()
+    text = (f"DOEL: wallet {worth:.4f} SOL (doel {goal:.4f} SOL). De bot verkoopt alles en pauzeert. "
+            f"Zet hem via Pauze weer aan als je verder wilt.")
+    db.log_event("kill", text)
+    alerts.notify(text)
+    logger.info("goal stop: %.4f SOL >= %.4f", worth, goal)
+    return True
+
+
 async def wallet_loop() -> None:
     if not enabled():
         return
@@ -112,6 +137,7 @@ async def wallet_loop() -> None:
         await refresh()
         try:
             check_goal()
+            check_goal_stop()
         except Exception as exc:  # noqa: BLE001  a goal message never stops the balance poll
             logger.warning("goal check failed: %s", type(exc).__name__)
         await asyncio.sleep(POLL_SECONDS)
