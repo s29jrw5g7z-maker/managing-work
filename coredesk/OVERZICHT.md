@@ -1,6 +1,6 @@
 # coredesk: het totale plaatje
 
-Stand: 9 december 2026, 22:00 NL. Geschreven voor de eigenaar en om aan ChatGPT (of een andere assistent) te geven.
+Stand: 9 december 2026, 22:00 NL. Geschreven voor de eigenaar en voor Claude.
 Geen sleutels in dit bestand: die staan alleen in Railway.
 
 ## 1. Wat je hebt gebouwd
@@ -76,7 +76,7 @@ Wat het slechtst werkte: snel opeenvolgende sniper-verliezers.
 1. **Afkoelrem voor de sniper:** na 3 verliezers op rij een uur niet snipen. Had om 19:00 ±0,1 SOL gescheeld.
 2. **Sniper weer alleen bij 8+ kopers** (volume-uitzondering uit). Meten welke van de twee vaker wint.
 3. **Rem op echte walletwaarde** in plaats van alleen geregistreerde trades: dan klopt "stop bij de helft" altijd.
-4. **Data-export naar ChatGPT** (gebouwd, nog niet live: `/api/export`).
+4. **Data-export voor analyse door Claude** (gebouwd, nog niet live: `/api/export`).
 5. **Logboek van alle trades per bron, met de echte SOL uit de wallet** (deels al: kolom `source`).
 
 ## 5. Wat je beter niet kunt doen
@@ -86,7 +86,7 @@ Wat het slechtst werkte: snel opeenvolgende sniper-verliezers.
 - Een kant-en-klare Telegram-bot (Trojan, BonkBot, Maestro, Photon, BullX, GMGN, Axiom) je private key geven:
   veel mensen gebruiken ze, maar je geeft je geld uit handen, en er zijn bekende hacks en neppe kopieën.
 - Code of bots van onbekende GitHub-links draaien (oplichting via "gratis sniper bots" komt veel voor).
-- ChatGPT én Claude tegelijk code laten wijzigen in de live bot.
+- Een andere assistent dan Claude code laten wijzigen in de live bot.
 
 ## 6. Wat andere bouwers vaak gebruiken (en jij nog niet)
 
@@ -100,18 +100,11 @@ Wat het slechtst werkte: snel opeenvolgende sniper-verliezers.
 | Telegram-meldingen | trades in een chat | alternatief voor ntfy |
 | Backtesting (eigen database) | regels testen op oude data | je hebt de data al (`shadow`-tabel) |
 
-## 7. ChatGPT koppelen en alle data doorsturen
+## 7. Alleen Claude (2026-12-10: "niks via ChatGPT")
 
-1. **Code:** de repository is openbaar. Geef ChatGPT deze link, of koppel GitHub in ChatGPT:
-   Instellingen → Apps (Connectors) → GitHub → Verbinden → kies `managing-work`. Geef alleen leesrechten.
-2. **Uitleg:** laat ChatGPT dit bestand lezen (`coredesk/OVERZICHT.md`), plus `coredesk/LESSONS.md` (alles wat geleerd is)
-   en `CLAUDE.md` (de vaste regels).
-3. **Handelsdata:** zodra `/api/export` live staat: open op je iPhone
-   https://coredesk-production.up.railway.app/api/export (ingelogd op het dashboard), bewaar het bestand
-   `coredesk-export.json` en upload het in ChatGPT. Daarin: elke trade, elke positie, elke beslissing, de remmen
-   en alle instellingen, zonder sleutels.
-4. **Niet doen:** je dashboard-code, Railway-toegang, Helius- of Jupiter-sleutel of wallet-key aan ChatGPT geven.
-   Met de dashboard-code kan iemand ook op Pauze of Alles verkopen drukken.
+Alles loopt via Claude met zijn eigen connectors: GitHub voor de code, Railway voor de bot en de instellingen,
+Nansen voor wallet- en tokendata. Je dashboard (https://coredesk-production.up.railway.app) is de enige plek
+voor status, Pauze en Alles verkopen. De export (`/api/export`, ingelogd) is er voor analyse door Claude.
 
-Goede vragen voor ChatGPT: "Welke bron (bot, kopie, sniper) verliest het meest en waarom?", "Bij welke
-sniper-afwijzingen (`shadow`) steeg de coin daarna toch?", "Welke stop-instelling had op deze trades het minst verloren?"
+Niet doen: je dashboard-code, Railway-toegang, Helius- of Jupiter-sleutel of wallet-key in een chat zetten.
+Met de dashboard-code kan iemand ook op Pauze of Alles verkopen drukken.

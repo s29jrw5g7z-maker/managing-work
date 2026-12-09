@@ -295,7 +295,7 @@ EXPORT_TABLES = {   # table -> rows kept, newest first; no keys or RPC URLs live
 
 def export_data(now: float | None = None) -> dict:
     """Every trade, position and decision as one JSON file, to download from
-    the dashboard and give to another assistant (ChatGPT) for analysis.
+    the dashboard for analysis by Claude.
     Read-only, behind the same login as the dashboard."""
     now = time.time() if now is None else now
     out: dict = {"exported_at": now, "exported_at_text": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now)),
