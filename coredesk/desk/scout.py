@@ -82,6 +82,7 @@ def build_candidate(mint: str, source: str, pair: dict) -> Candidate | None:
         liquidity_usd=f(liquidity) if liquidity else None,
         volume_h1_usd=f(volume.get("h1")), volume_m5_usd=f(volume.get("m5")), volume_h24_usd=f(volume.get("h24")),
         price_usd=float(pair["priceUsd"]) if pair.get("priceUsd") else None,
+        price_change_m5_pct=f((pair.get("priceChange") or {}).get("m5")),
         buys_h1=h1.get("buys"), sells_h1=h1.get("sells"), buys_h24=h24.get("buys"), sells_h24=h24.get("sells"),
         pool_address=pair.get("pairAddress"), dex=pair.get("dexId"), raw=pair,
     )

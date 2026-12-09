@@ -51,7 +51,7 @@ def good():
     return Candidate(
         mint="MINT1", symbol="GOOD", discovered_ts=10_000, pair_created_ts=10_000 - 5 * 3600,
         market_cap_usd=1_000_000, liquidity_usd=100_000, volume_h1_usd=60_000, volume_m5_usd=15_000,
-        volume_h24_usd=500_000, price_usd=0.01, buys_h1=80, sells_h1=40, buys_h24=900, sells_h24=700,
+        volume_h24_usd=500_000, price_usd=0.01, price_change_m5_pct=2.0, buys_h1=80, sells_h1=40, buys_h24=900, sells_h24=700,
         pool_address="POOL1",
     )
 

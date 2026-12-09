@@ -211,6 +211,12 @@ def last_exit(mint: str) -> tuple[float, float | None] | None:
         return (row[0], row[1]) if row else None
 
 
+def losing_exits_since(mint: str, since_ts: float) -> int:
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM exits WHERE mint=? AND ts>=? AND pnl_pct<0",
+                            (mint, since_ts)).fetchone()[0]
+
+
 def has_open_position(mint: str) -> bool:
     with connect() as conn:
         return conn.execute("SELECT 1 FROM positions WHERE mint=? AND status='open'", (mint,)).fetchone() is not None

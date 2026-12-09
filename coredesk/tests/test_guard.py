@@ -25,6 +25,8 @@ def test_good_coin_passes_with_steps(fakes, good):
     ({"volume_h24_usd": None}, "min_volume_h24"),
     ({"buys_h24": 50, "sells_h24": 50}, "min_trades_h24"),
     ({"market_cap_usd": 20_000_000}, "mcap_liquidity_ratio"),
+    ({"price_change_m5_pct": 35.0}, "chasing_pump"),
+    ({"price_change_m5_pct": None}, "price_change_unknown"),
 ])
 def test_market_rules(fakes, good, change, rule):
     ev, _, why = run(dataclasses.replace(good, **change))

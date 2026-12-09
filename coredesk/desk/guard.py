@@ -114,6 +114,14 @@ async def check(c: Candidate, steps: list[str]) -> dict:
         raise Reject("min_volume_h24", f"24h volume ${c.volume_h24_usd}")
     if c.trades_h24 is None or c.trades_h24 < CONFIG.min_trades_h24:
         raise Reject("min_trades_h24", f"24h trades {c.trades_h24}")
+    # No buying at the top of a 5-minute spike. On 2026-12-09 most live losses
+    # were stops hit 1-5 minutes after the buy (BITCAT three times), the coin
+    # falling back from the jump that made it look hot. A soft reject: the coin
+    # comes back after 5 minutes, when the spike has settled or kept going.
+    if c.price_change_m5_pct is None:
+        raise Reject("price_change_unknown", "no 5-minute price change")
+    if c.price_change_m5_pct >= CONFIG.max_chase_m5_pct:
+        raise Reject("chasing_pump", f"+{c.price_change_m5_pct:.0f}% in 5 minutes")
     if c.market_cap_usd and c.liquidity_usd:
         ratio = c.market_cap_usd / c.liquidity_usd
         if ratio > CONFIG.max_mcap_liquidity_ratio:

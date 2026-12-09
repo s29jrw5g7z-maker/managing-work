@@ -98,6 +98,7 @@ class Config:
     min_volume_h24_usd: float = field(default_factory=lambda: _float("MIN_VOLUME_H24_USD", 40_000))
     min_trades_h24: int = field(default_factory=lambda: _int("MIN_TRADES_H24", 150))
     max_mcap_liquidity_ratio: float = field(default_factory=lambda: _float("MAX_MCAP_LIQ_RATIO", 100.0))
+    max_chase_m5_pct: float = field(default_factory=lambda: _float("MAX_CHASE_M5_PCT", 20.0))
     max_single_holder_pct: float = field(default_factory=lambda: _float("MAX_SINGLE_HOLDER_PCT", 10.0))
     max_top10_holder_pct: float = field(default_factory=lambda: _float("MAX_TOP10_HOLDER_PCT", 25.0))
     max_dev_holder_pct: float = field(default_factory=lambda: _float("MAX_DEV_HOLDER_PCT", 3.0))

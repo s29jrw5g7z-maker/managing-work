@@ -18,6 +18,7 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 - **Logged results did not match the wallet** (2026-12-09): DUGE was logged at +13.8% from DexScreener's price while the wallet got 0.0896 SOL back for 0.1 SOL. A live exit now records the SOL that really came back (Jupiter's outputAmountResult, else the wallet's balance change), so the daily loss limit counts real results.
 - **The sniper (`FASTCLIMB`, from the other session) ran live overnight on 2026-12-09:** 8 trades, net about -0.06 SOL, with its own -25% stop. Its trades are not in the `EXIT` log lines; read the wallet's transactions to see them.
 - **COPY failed its buy check every 1-2 minutes with a bare RuntimeError.** It now logs the RPC's error text, and `_rpc` retries a rate limit that comes back as HTTP 200 with error -32429.
+- **Most live losses were stops hit 1-5 minutes after the buy** (2026-12-09: BITCAT 00:12, 04:40; RUMORS 01:02): the bot bought the top of a 5-minute jump. The guard now waits when the price rose 20% or more in 5 minutes (`chasing_pump`, soft, back after 5 minutes; `MAX_CHASE_M5_PCT`). A coin with two losing exits in 24 hours is left alone for 24 hours (BITCAT lost three times).
 - **Two Claude sessions push to the same branch.** Always `git fetch` and merge before pushing, run the tests, then pin Railway to the merged commit.
 
 ## Went right

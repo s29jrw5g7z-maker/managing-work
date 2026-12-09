@@ -19,6 +19,7 @@ class Candidate:
     liquidity_usd: float | None = None
     volume_h1_usd: float | None = None
     volume_m5_usd: float | None = None
+    price_change_m5_pct: float | None = None
     price_usd: float | None = None
     buys_h1: int | None = None
     sells_h1: int | None = None

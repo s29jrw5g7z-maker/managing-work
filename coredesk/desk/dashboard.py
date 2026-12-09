@@ -71,6 +71,7 @@ REASON_NL = {
     "no_buy_route": "geen koop-route (Jupiter)", "no_sell_route": "niet te verkopen",
     "round_trip_loss": "kopen+verkopen kost te veel", "bundles_unknown": "bundels onbekend",
     "price_unknown": "geen prijs", "min_liquidity": "te weinig liquiditeit",
+    "chasing_pump": "net gepompt (5 min), even wachten", "price_change_unknown": "koersverloop onbekend",
     "min_volume_h24": "te weinig volume (24u)", "min_trades_h24": "te weinig trades (24u)",
     "mcap_liquidity_ratio": "mcap/liquiditeit te scheef", "mint_authority_live": "mint niet uitgezet",
     "freeze_authority_live": "freeze niet uitgezet", "unknown_token_program": "onbekend tokenprogramma",

@@ -47,7 +47,7 @@ NO_BUY_RETRY_SECONDS = 90       # passed every safety check, agents said no: vot
 SOFT_RETRY_SECONDS = 300        # liquidity/volume/route just short: numbers can still grow
 HARD_REJECT_SECONDS = 3600      # rarely changes; saves RPC credits for fresh coins
 # Market numbers that can still grow, or lookups that can still appear.
-SOFT_RULES = {"min_liquidity", "min_volume_h24", "min_trades_h24", "price_unknown", "no_buy_route", "no_sell_route",
+SOFT_RULES = {"chasing_pump", "price_change_unknown", "min_liquidity", "min_volume_h24", "min_trades_h24", "price_unknown", "no_buy_route", "no_sell_route",
               "round_trip_loss", "rugcheck_unavailable", "lp_lock_unknown", "holders_unknown", "bundles_unknown",
               "mcap_liquidity_ratio"}
 HARD_RULES = {"mint_authority_live", "freeze_authority_live", "unknown_token_program", "token2022_extension",
@@ -56,15 +56,18 @@ HARD_RULES = {"mint_authority_live", "freeze_authority_live", "unknown_token_pro
 
 REENTRY_AFTER_LOSS_SECONDS = 4 * 3600  # sold at a loss: leave the coin alone for 4 hours
 REENTRY_AFTER_WIN_SECONDS = 3600       # sold at a profit: no chasing it straight back in
+REPEAT_LOSER_WINDOW_SECONDS = 24 * 3600
 
 
 def recently_exited(mint: str, now: float | None = None) -> bool:
     """No rebuy right after an exit (on 2026-12-09 BITCAT was bought three times in
     20 minutes, once straight after a stop-loss)."""
+    now = time.time() if now is None else now
+    if db.losing_exits_since(mint, now - REPEAT_LOSER_WINDOW_SECONDS) >= 2:
+        return True  # stopped out twice in a day (BITCAT, 2026-12-09): leave it for 24 hours
     last = db.last_exit(mint)
     if last is None:
         return False
-    now = time.time() if now is None else now
     wait = REENTRY_AFTER_WIN_SECONDS if (last[1] or 0) > 0 else REENTRY_AFTER_LOSS_SECONDS
     return now - last[0] < wait
 

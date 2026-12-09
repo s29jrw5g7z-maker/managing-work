@@ -74,3 +74,13 @@ def test_sol_received_prefers_jupiter_then_the_chain(monkeypatch):
         raise RuntimeError("rpc down")
     monkeypatch.setattr(rpc, "sol_change", boom)
     assert asyncio.run(executor._sol_received({"signature": "s"}, "Me")) is None
+
+
+def test_two_losses_in_a_day_block_the_coin_for_24_hours():
+    db.init_db()
+    db.log_exit("Bitcat", "BITCAT", "stop_loss", 1.0, -9.3)
+    db.log_exit("Bitcat", "BITCAT", "stop_loss", 1.0, -8.7)
+    now = time.time()
+    assert loop.recently_exited("Bitcat", now + 5 * 3600)     # past the 4-hour loss pause, still blocked
+    assert not loop.recently_exited("Bitcat", now + 25 * 3600)
+    assert loop.cooldown_for("reject", "chasing_pump") == loop.SOFT_RETRY_SECONDS
