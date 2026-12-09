@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, callout, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
+from . import agents, callout, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, wallethist, walletbal, risk
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -288,6 +288,10 @@ def build_state() -> dict:
         "buys_total": buys_total[0]["n"] if buys_total else 0,
         "passed": passed[0]["n"] if passed else 0,
         "sol_usd": solprice.usd(),
+        "sol_eur": solprice.eur(),
+        "open_value_sol": sum((p["size_sol"] or 0) * ((p["last_price_usd"] or 0) / p["entry_price_usd"] if p["entry_price_usd"] else 1)
+                              for p in open_pos),
+        "wallet_hist": wallethist.view(),
         "log": [log_row(e) for e in log_events],
         "feed": [{"ts": e["ts"], "kind": e["kind"], "text": e["text"]} for e in events if e["kind"] not in ("card", "checking")][:20],
         "agents": agent_cards, "min_agree": CONFIG.min_agree,

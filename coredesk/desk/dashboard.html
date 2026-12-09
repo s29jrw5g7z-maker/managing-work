@@ -196,7 +196,7 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   <div class="banner" id="banner"></div>
 
   <div class="jump">
-    <a href="#j-open">Posities</a><a href="#j-trades">Trades</a><a href="#j-agents">Agents</a><a href="#j-wallets">Wallets</a><a href="#j-log">Log</a>
+    <a href="#j-open">Posities</a><a href="#j-trades">Trades</a><a href="#j-burner">Wallet</a><a href="#j-agents">Agents</a><a href="#j-wallets">Wallets</a><a href="#j-log">Log</a>
   </div>
 
   <h3 id="j-open">Open posities</h3>
@@ -204,6 +204,10 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
 
   <h3 id="j-trades">Trades <span class="sp"></span><span class="sub" id="trsub"></span></h3>
   <div class="glass list" id="trades"></div>
+
+  <h3 id="j-burner">Burner-wallet live <span class="sp"></span><span class="sub" id="bw-sub"></span></h3>
+  <div class="glass list" id="bw-list"></div>
+  <div class="sub" style="padding:4px 16px 0">Elke transactie van de bot-wallet zoals Phantom hem ziet, ook de sniper, fees en teruggekregen rent. Elke minuut bijgewerkt.</div>
 
   <h3>Bediening</h3>
   <div class="ctl">
@@ -320,7 +324,7 @@ function roll(key, to, paint){
 }
 function sol(v, d=4){ return (v>=0?"+":"") + Number(v||0).toFixed(d); }
 function ago(ts, now){ const s=Math.max(0,now-ts); if(s<60) return Math.floor(s)+"s"; if(s<3600) return Math.floor(s/60)+"m"; return Math.floor(s/3600)+"u"; }
-function sym(s){ return "$" + String(s||"?").slice(0,14); }
+function sym(s){ const t=String(s||"").replace(/^\$+/,"").trim(); return "$" + (/[\p{L}\p{N}]/u.test(t)?t:"?").slice(0,14); }
 function colorFor(s){ let h=0; for(const ch of String(s||"")) h=(h*31+ch.charCodeAt(0))>>>0; return COLORS[h%COLORS.length]; }
 function avatar(s){ const a=el("div","av", String(s||"?").replace(/[^A-Za-z0-9]/g,"").slice(0,1).toUpperCase()||"?"); a.style.background=colorFor(s); return a; }
 function item(s, title, sub, val, valSub, cls){
@@ -418,16 +422,21 @@ function liveLog(rows){
 
 function render(st){
   $("mode").textContent = st.mode==="live" ? "LIVE" : "papier"; $("mode").className = "pill " + (st.mode==="live"?"live":"paper");
-  const px=st.sol_usd?Number(st.sol_usd):null, bal=Number(st.balance), d=bal-Number(st.stack);
-  roll("bal", bal, v=>{ $("bal").textContent=v.toFixed(4)+" SOL"+(px?` · SOL $${px.toFixed(2)}`:""); });
+  // Headline = the real wallet (as Phantom shows it) plus open coins at their current value;
+  // the desk's own bookkeeping only when there is no wallet reading (paper mode).
+  const w0=st.wallet||{}, real=w0.enabled&&w0.sol!=null;
+  const eur=st.sol_eur?Number(st.sol_eur):null, px=eur||(st.sol_usd?Number(st.sol_usd):null), cur=eur?"€":"$";
+  const bal=real?Number(w0.sol)+Number(st.open_value_sol||0):Number(st.balance), d=bal-Number(st.stack);
+  roll("bal", bal, v=>{ $("bal").textContent=v.toFixed(4)+" SOL"+(px?` · 1 SOL = ${cur}${px.toFixed(2)}`:"")+(real?" · echte wallet":""); });
   if(px) roll("usd", bal*px, v=>{ const [i,f]=v.toFixed(2).split("."); const u=$("usd"); clear(u);
-    u.appendChild(document.createTextNode("$"+Number(i).toLocaleString("nl-NL"))); u.appendChild(el("small",null,","+f)); });
+    u.appendChild(document.createTextNode(cur+Number(i).toLocaleString("nl-NL"))); u.appendChild(el("small",null,","+f)); });
   else $("usd").textContent=bal.toFixed(4)+" SOL";
   $("bal").hidden=!px;
   const dl=$("delta"), pct=st.stack?d/Number(st.stack)*100:0;
   dl.className="delta"+(d<0?" neg":"");
-  dl.textContent=(d<0?"▼ ":"▲ ")+(px?(d<0?"-$":"+$")+Math.abs(d*px).toFixed(2):(d<0?"":"+")+d.toFixed(4)+" SOL")
-    +` (${pct>=0?"+":""}${pct.toFixed(1)}%) sinds start`;
+  dl.textContent=(d<0?"▼ ":"▲ ")+(px?(d<0?"-":"+")+cur+Math.abs(d*px).toFixed(2):(d<0?"":"+")+d.toFixed(4)+" SOL")
+    +` (${pct>=0?"+":""}${pct.toFixed(1)}%) sinds start ${st.stack} SOL`;
+  renderBurner(st.wallet_hist||{}, st.now, px, cur);
   liveLog(st.log||[]);
   const m=$("mult"); m.textContent=Number(st.multiple).toFixed(2)+"x"; m.className="mult"+(st.multiple<1?" neg":"");
   const td=st.today||{}, tdn=$("today");
@@ -475,7 +484,7 @@ function render(st){
   const tr=$("trades"); clear(tr);
   const green=st.exits.filter(e=>(e.sol||0)>0).length; $("trsub").textContent=`${green} groen · ${st.exits.length-green} rood`;
   if(!st.exits.length) tr.appendChild(el("div","empty","Nog geen gesloten trades"));
-  const rs={stop_loss:"stop-loss",break_even:"rest op instap verkocht",trailing_stop:"trailing stop",manual_flatten:"flatten",copy_exit:"wallet verkocht",take_profit:"winst gepakt (helft)"};
+  const rs={HARD_SL:"sniper: harde stop",TRAILING_STOP:"sniper: trailing stop",STAGNATION:"sniper: bleef hangen",TP1:"sniper: winst gepakt",TIMEOUT:"sniper: tijd op",stop_loss:"stop-loss",break_even:"rest op instap verkocht",trailing_stop:"trailing stop",manual_flatten:"flatten",copy_exit:"wallet verkocht",take_profit:"winst gepakt (helft)"};
   st.exits.forEach(e=>tr.appendChild(item(e.symbol, sym(e.symbol), (rs[e.reason]||e.reason)+" · "+ago(e.ts,st.now)+" geleden",
      sol(e.sol)+" SOL", (e.pnl_pct>=0?"+":"")+Number(e.pnl_pct).toFixed(1)+"%", (e.sol||0)>=0?"up":"dn")));
 
@@ -590,6 +599,18 @@ $("cw-add").onclick=async()=>{
   if(j&&j.ok){ $("cw-addr").value=""; $("cw-label").value=""; cwAll=true; renderCopyWallets(j.wallets); toast("Wallet toegevoegd"); }
   else toast((j&&j.error)||"Toevoegen mislukt");
 };
+function money(v, cur){ return (v<0?"-":"+")+cur+Math.abs(v).toFixed(2).replace(".",","); }
+function renderBurner(h, now, px, cur){
+  const box=$("bw-list"); clear(box);
+  if(!h.enabled){ box.appendChild(el("div","empty","Alleen in live modus")); $("bw-sub").textContent=""; return; }
+  const net=Number(h.net_24h||0);
+  $("bw-sub").textContent=`24u: ${sol(net)} SOL`+(px?` (${money(net*px,cur)})`:"")+` · ${h.n_24h||0} tx`;
+  if(!(h.txs||[]).length){ box.appendChild(el("div","empty",h.error?"Chain even niet bereikbaar, volgende minuut opnieuw":"Nog geen transacties gelezen")); return; }
+  const lab={buy:"gekocht",sell:"verkocht",refund:"rent terug",in:"SOL binnen",out:"SOL uit",failed:"mislukt (alleen fee)",other:"overig"};
+  h.txs.forEach(t=>{ const name=t.symbol?sym(t.symbol):(t.mint?t.mint.slice(0,4)+"…"+t.mint.slice(-4):"SOL");
+    box.appendChild(item(name, name, (lab[t.kind]||t.kind)+" · "+ago(t.ts,now)+" geleden",
+      sol(t.sol)+" SOL", px?money(t.sol*px,cur):"", t.sol>=0?"up":"dn")); });
+}
 let coKey="";
 function renderCallouts(cs){
   const key=cs.map(c=>c.mint+(c.open?1:0)).join(); if(key===coKey) return; coKey=key;  // do not reset an open picker every 3 s
