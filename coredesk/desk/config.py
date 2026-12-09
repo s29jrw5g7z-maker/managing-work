@@ -147,6 +147,8 @@ class Config:
 
     # --- Pump.fun fast-climb sniper (fresh launches, real orders; needs LIVE_TRADING and a burner key) ---
     fastclimb: bool = field(default_factory=lambda: _bool("FASTCLIMB", False))
+    # Fixed sniper stake (2026-12-09, user: "Ja doe maar" to 0.10 SOL per snipe); 0 = core position size.
+    fc_size_sol: float = field(default_factory=lambda: _float("FC_SIZE_SOL", 0.10))
     fc_max_positions: int = field(default_factory=lambda: _int("FC_MAX_POSITIONS", 3))
     fc_hold_seconds: float = field(default_factory=lambda: _float("FC_HOLD_SECONDS", 12.0))
     fc_min_age_seconds: float = field(default_factory=lambda: _float("FC_MIN_AGE_SECONDS", 2.5))

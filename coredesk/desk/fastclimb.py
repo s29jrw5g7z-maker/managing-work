@@ -522,6 +522,16 @@ class Position:
     vtoken: int = 0
 
 
+def sniper_size_lamports() -> int:
+    """The sniper's own fixed stake; it no longer grows with STACK_SIZE_SOL (0.14 SOL losses
+    on 2026-12-09 after the stack went to 0.7). Never above the core position size."""
+    from .guard import LAMPORTS_PER_SOL, position_size_lamports
+    core = position_size_lamports()
+    if CONFIG.fc_size_sol <= 0:
+        return core
+    return min(core, int(CONFIG.fc_size_sol * LAMPORTS_PER_SOL))
+
+
 def exit_decision(pos: Position, price: float, now: float) -> tuple[str, float] | None:
     """The four exit rules. Returns (reason, fraction of the remaining balance) or None."""
     if pos.entry_price <= 0 or price <= 0:
@@ -680,7 +690,7 @@ class FastClimbSniperEngine:
                     alerts.notify(f"Sniper gestopt: {blocked}", key="fc-breaker", every_seconds=3600)
                 db.log_event("kill", f"Sniper-koop ${ln.symbol} geblokkeerd: {blocked}", ln.mint, ln.symbol)
                 return
-            size = position_size_lamports()
+            size = sniper_size_lamports()
             try:
                 bal = await rpc.get_sol_balance(str(self.exec.payer))
             except Exception as exc:  # noqa: BLE001

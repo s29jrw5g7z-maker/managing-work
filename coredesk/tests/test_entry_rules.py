@@ -129,3 +129,9 @@ def test_core_diagram_shows_last_voted_coin_not_a_filter_reject():
     st = dashboard.build_state()
     assert st["latest"]["symbol"] == "ETCHY"
     assert st["latest_voted"]["symbol"] == "LILBOO" and st["latest_voted"]["votes"][0]["agent"] == "FEED"
+
+
+def test_sniper_stake_is_fixed_at_010():
+    from desk import fastclimb
+    from desk.guard import position_size_lamports
+    assert fastclimb.sniper_size_lamports() == min(position_size_lamports(), 100_000_000)
