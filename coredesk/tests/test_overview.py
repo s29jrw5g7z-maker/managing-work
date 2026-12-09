@@ -41,3 +41,21 @@ def test_state_carries_overview(monkeypatch):
     db.init_db()
     st = dashboard.build_state()
     assert "overview" in st and len(st["overview"]["limits"]) == 5
+
+
+def test_export_has_trades_and_never_a_key(monkeypatch):
+    import json as _json
+    from desk import dashboard, db
+    db.init_db()
+    db.log_exit("ExpMint", "EXP", "stop_loss", 0.14, -6.0, source="bot")
+    import dataclasses
+    monkeypatch.setattr(dashboard, "CONFIG", dataclasses.replace(
+        dashboard.CONFIG, solana_private_key="SECRET-PRIVATE-KEY-VALUE", dashboard_token="SECRET-DASH-TOKEN"))
+    data = dashboard.export_data()
+    assert isinstance(data["exits"], list), data["exits"]
+    assert any(r["mint"] == "ExpMint" for r in data["exits"])
+    for table in ("positions", "orders", "events", "decisions", "shadow"):
+        assert table in data
+    text = _json.dumps(data, default=str)
+    assert "SECRET-PRIVATE-KEY-VALUE" not in text and "SECRET-DASH-TOKEN" not in text
+    assert "stop_loss_pct" in data["settings"]

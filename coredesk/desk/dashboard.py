@@ -270,6 +270,48 @@ def overview(conn, now: float | None = None) -> dict:
             "sniper": sniper}
 
 
+EXPORT_TABLES = {   # table -> rows kept, newest first; no keys or RPC URLs live in these tables
+    "exits": 2000, "positions": 500, "orders": 2000, "events": 1500, "decisions": 1000, "shadow": 1000,
+}
+
+
+def export_data(now: float | None = None) -> dict:
+    """Every trade, position and decision as one JSON file, to download from
+    the dashboard and give to another assistant (ChatGPT) for analysis.
+    Read-only, behind the same login as the dashboard."""
+    now = time.time() if now is None else now
+    out: dict = {"exported_at": now, "exported_at_text": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now)),
+                 "note": "coredesk export: ts is Unix time (UTC). exits = closed trades with result; "
+                         "source bot/kopie/sniper; pnl_pct after costs for live trades.",
+                 "settings": _export_settings()}
+    with db.connect() as conn:
+        conn.row_factory = sqlite3.Row
+        for table, limit in EXPORT_TABLES.items():
+            try:
+                rows = conn.execute(f"SELECT * FROM {table} ORDER BY ts DESC LIMIT ?" if table != "positions"
+                                    else f"SELECT * FROM {table} ORDER BY entry_ts DESC LIMIT ?", (limit,)).fetchall()
+                out[table] = [dict(r) for r in rows]
+            except Exception as exc:  # noqa: BLE001  an older database may miss a table
+                out[table] = {"error": type(exc).__name__}
+        try:
+            out["overview"] = overview(conn, now)
+        except Exception as exc:  # noqa: BLE001
+            out["overview"] = {"error": type(exc).__name__}
+    return out
+
+
+def _export_settings() -> dict:
+    """The trading settings, never a key: names that could hold a secret are skipped."""
+    secret = ("KEY", "TOKEN", "SECRET", "PASSWORD", "RPC_URL", "PRIVATE", "TOPIC")
+    out = {}
+    for name, value in vars(CONFIG).items():
+        if any(s in name.upper() for s in secret) or "url" in name.lower():
+            continue
+        if isinstance(value, (bool, int, float, str)) or value is None:
+            out[name] = value
+    return out
+
+
 def build_state() -> dict:
     if not Path(CONFIG.db_path).exists():
         db.init_db()
@@ -548,6 +590,10 @@ class Handler(BaseHTTPRequestHandler):
             from . import callout
             d = callout.draft((query.get("mint") or [""])[0])
             self._send(200 if d else 404, json.dumps(d or {"error": "onbekende coin"}).encode(), "application/json")
+        elif path == "/api/export":
+            body = json.dumps(export_data(), default=str, ensure_ascii=False, indent=1).encode()
+            self._send(200, body, "application/json; charset=utf-8",
+                       {"Content-Disposition": 'attachment; filename="coredesk-export.json"'})
         elif path == "/api/fastclimb":
             from . import fastclimb
             self._send(200, json.dumps(fastclimb.current_report() or {"status": "OFF"}, default=str).encode(),
