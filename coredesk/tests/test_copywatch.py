@@ -29,7 +29,7 @@ def test_buy_detection():
 
 @pytest.fixture
 def watched(monkeypatch):
-    copywatch.STATE.clear(); copywatch._last["poll"] = 0
+    copywatch.STATE.clear(); copywatch._last["poll"] = 0; copywatch._last.pop("told", None)
     scout.PENDING.clear(); scout.PENDING_SOURCE.clear()
     Path(CONFIG.copy_wallets_user_path).write_text(f"{W}  # slingoor\n")
     monkeypatch.setattr(copywatch, "save", lambda force=False: None)
@@ -137,3 +137,28 @@ def test_copied_coins_jump_the_queue(watched):
     scout.add_pending("Already", copywatch.COPY, now - CONFIG.min_age_seconds)  # a wallet bought a waiting coin
     due = scout.due_migrations(now, max_items=3)
     assert set(due[:2]) == {MEME, "Already"}
+
+
+def test_dust_buys_and_repeats_trigger_nothing(monkeypatch, watched):
+    db.init_db()
+    now = time.time()
+    txs = {"a": tx(sol_spent=1_000_000), "b": tx(), "c": tx()}
+    sigs = [{"signature": k, "blockTime": now - 10, "err": None} for k in txs]
+
+    async def signatures(address, limit):
+        return sigs
+
+    async def get_tx(sig):
+        return txs[sig]
+
+    async def pairs(mints):
+        return []
+    monkeypatch.setattr(rpc, "recent_signatures", signatures)
+    monkeypatch.setattr(rpc, "get_parsed_transaction", get_tx)
+    monkeypatch.setattr(copywatch.dexscreener, "get_pairs_for_mints", pairs)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM events WHERE kind='copy'")
+    hits = asyncio.run(copywatch.poll_once(now))
+    assert len(hits) == 2                     # the 0.001 SOL buy is not a signal
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE kind='copy'").fetchone()[0] == 1

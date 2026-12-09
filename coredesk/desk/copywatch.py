@@ -25,6 +25,8 @@ WATCH_EVERY_SECONDS = 20
 SIGS_PER_WALLET = 10
 FRESH_BUY_SECONDS = 15 * 60     # older buys are history, not a signal
 KEEP_BUYS = 20
+COPY_MIN_SOL = 0.05             # smaller buys (top-ups, dust) are kept for the list but trigger nothing
+RETELL_SECONDS = 15 * 60        # one log line per wallet and coin per 15 minutes
 COPY = scout.COPY_SOURCE
 
 # address -> {"seen": [signature, ...], "buys": [{"ts","mint","sol"}], "sells": [{"ts","mint"}]}
@@ -150,7 +152,13 @@ async def poll_once(now: float | None = None) -> list[tuple[str, dict]]:
             logger.info("copywatch %s…%s: %s", address[:4], address[-4:], type(exc).__name__)
     if hits or sells:
         await _symbols([m["mint"] for _, m in hits + sells])
+    hits = [(a, b) for a, b in hits if b["sol"] >= COPY_MIN_SOL]
+    told = _last.setdefault("told", {})
     for address, buy in hits:
+        key = f"{address}:{buy['mint']}"
+        if now - told.get(key, 0.0) < RETELL_SECONDS:
+            continue  # the same wallet adding to the same coin: already queued and logged
+        told[key] = now
         scout.add_pending(buy["mint"], COPY, now - CONFIG.min_age_seconds)  # due at once
         who = names.get(address) or f"{address[:4]}…{address[-4:]}"
         sym = SYMBOLS.get(buy["mint"]) or buy["mint"][:6]
