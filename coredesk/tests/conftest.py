@@ -41,8 +41,10 @@ MARKETS = [{"pubkey": "POOL1", "lp": {"lpLockedPct": 100}}]
 def fresh_http():
     from desk.infra import http
     from desk.sources import dexscreener
+    from desk import agents
     http.reset()
     dexscreener.reset()
+    agents.BOUGHT.clear()
     yield
     http.reset()
 
@@ -116,6 +118,13 @@ def fakes(monkeypatch):
     monkeypatch.setattr(rpc, "get_mint_authorities", fake_auth)
     monkeypatch.setattr(rpc, "get_largest_holders", fake_holders)
     monkeypatch.setattr(rpc, "get_token_balance_raw", fake_balance)
+
+    async def fake_accounts(owner):
+        if state["rpc_error"]:
+            raise state["rpc_error"]
+        return [{"address": f"ATA-{owner}", "mint": "MINT1", "amount": state["copy_balance"], "program": TOKEN_2022,
+                 "ui": 0.0}]
+    monkeypatch.setattr(rpc, "get_token_accounts", fake_accounts)
     monkeypatch.setattr(rugcheck, "get_report", fake_report)
     monkeypatch.setattr(jupiter, "get_quote", fake_quote)
 

@@ -5,6 +5,7 @@ HELIUS_API_KEY or from a Helius SOLANA_RPC_URL; it is never logged, and
 error messages never contain the URL."""
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlparse
@@ -16,6 +17,7 @@ from .infra import http
 
 BASE = "https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history"
 WSOL = "So11111111111111111111111111111111111111112"
+SOL_MINTS = {WSOL, "11111111111111111111111111111111"}  # a summary may name native SOL by the system program
 LAMPORTS = 1_000_000_000
 MIN_SWAP_SOL = 0.001  # below this it is dust or rent, not a trade
 
@@ -55,9 +57,9 @@ def _side(tx: dict, mint: str) -> tuple[str, str, float] | None:
     if pd.get("type") == "swap":
         i, o = pd.get("input_mint"), pd.get("output_mint")
         try:
-            if i == WSOL and o == mint:
+            if i in SOL_MINTS and o == mint:
                 return "buy", payer, int(pd["in_amount"]) / LAMPORTS
-            if i == mint and o == WSOL:
+            if i == mint and o in SOL_MINTS:
                 return "sell", payer, int(pd["actual_out_amount"]) / LAMPORTS
         except (KeyError, TypeError, ValueError):
             pass
@@ -126,18 +128,37 @@ def flow_from(results: list[dict], mint: str) -> Flow:
     return f
 
 
+HISTORY_TTL = 15.0       # a recheck 90 s later asks again; two agents in one pass share one call
+RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
 async def pool_history(pool: str, limit: int = 100) -> list[dict]:
+    """The newest swaps of `pool`, cached HISTORY_TTL seconds. A 429/5xx or a dropped
+    connection is asked once more after a short wait (2026-12-09 audit)."""
+    return await http.cached(f"helius:{pool}:{limit}", HISTORY_TTL, lambda: _pool_history(pool, limit))
+
+
+async def _pool_history(pool: str, limit: int) -> list[dict]:
     key = api_key()
     if not key:
         raise HeliusError("geen Helius-key")
-    try:
-        async with http.session() as client:
-            resp = await client.post(BASE, params={"api-key": key}, timeout=20,
-                                     json={"address": pool, "limit": max(1, min(limit, 100)),
-                                           "sortOrder": "desc", "commitment": "confirmed",
-                                           "status": "succeeded"})
-    except httpx.HTTPError as exc:
-        raise HeliusError(f"Helius parsed-events: {type(exc).__name__}") from None
+    resp = None
+    for wait in (1.0, None):
+        try:
+            async with http.session() as client:
+                resp = await client.post(BASE, params={"api-key": key}, timeout=20,
+                                         json={"address": pool, "limit": max(1, min(limit, 100)),
+                                               "sortOrder": "desc", "commitment": "confirmed",
+                                               "status": "succeeded"})
+        except httpx.HTTPError as exc:
+            if wait is None:
+                raise HeliusError(f"Helius parsed-events: {type(exc).__name__}") from None
+            await asyncio.sleep(wait)
+            continue
+        if resp.status_code in RETRY_STATUS and wait is not None:
+            await asyncio.sleep(wait)
+            continue
+        break
     if resp.status_code != 200:
         raise HeliusError(f"Helius parsed-events: HTTP {resp.status_code}")
     try:

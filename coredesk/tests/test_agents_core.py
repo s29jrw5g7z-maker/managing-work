@@ -52,10 +52,38 @@ def test_copy_wallets(fakes, good, monkeypatch):
         return bought[owner]
 
     monkeypatch.setattr(agents.rpc, "wallet_bought", fake_bought)
+    from desk.infra import http
+    http.reset()                                    # holdings are cached for 30 s
     assert votes(good)["COPY"] == {"agent": "COPY", "vote": "yes",
                                    "note": "1/2 gevolgde wallets kochten erin, 1 niet zelf gekocht (genegeerd)"}
     bought["WALLET1"] = False                       # both only received it: an airdrop is not a yes
+    agents.BOUGHT.clear()
     assert votes(good)["COPY"]["vote"] == "abstain"
+
+
+def test_copy_one_unreadable_wallet_does_not_sink_the_vote(fakes, good, monkeypatch):
+    with open(os.environ["COPY_WALLETS_PATH"], "w") as f:
+        f.write("WALLET1\nWALLET2\n")
+
+    async def accounts(owner):
+        if owner == "WALLET2":
+            raise agents.rpc.RPCError("RPC getTokenAccountsByOwner: HTTP 429")
+        return [{"address": "A", "mint": "MINT1", "amount": 5, "program": "x", "ui": 0.0}]
+
+    async def yes(owner, mint):
+        return True
+    monkeypatch.setattr(agents.rpc, "get_token_accounts", accounts)
+    monkeypatch.setattr(agents.rpc, "wallet_bought", yes)
+    assert votes(good)["COPY"] == {"agent": "COPY", "vote": "yes",
+                                   "note": "1/1 gevolgde wallets kochten erin, 1 niet te lezen"}
+
+
+def test_copy_all_unreadable_abstains_with_reason(fakes, good):
+    with open(os.environ["COPY_WALLETS_PATH"], "w") as f:
+        f.write("WALLET1\n")
+    fakes["rpc_error"] = agents.rpc.RPCError("RPC getTokenAccountsByOwner: HTTP 429")
+    v = votes(good)["COPY"]
+    assert v["vote"] == "abstain" and v["note"].startswith("RPC fout")
 
 
 def test_bought_in_tx_tells_a_buy_from_an_airdrop():
@@ -154,3 +182,19 @@ def test_helius_counts_swaps_paid_in_native_sol():
     assert helius._side(buy, mint) == ("buy", payer, 2.5)
     assert helius._side(sell, mint) == ("sell", payer, 1.2)
     assert helius._side(dust, mint) is None
+
+
+def test_one_broken_agent_abstains_and_the_rest_still_vote(good, monkeypatch):
+    def boom(c):
+        raise ZeroDivisionError("x")
+    monkeypatch.setattr(agents, "surge", boom)
+    v = votes(good)
+    assert v["SURGE"] == {"agent": "SURGE", "vote": "abstain", "note": "fout: ZeroDivisionError"}
+    assert v["FEED"]["vote"] == "yes" and len(v) == 8
+
+
+def test_hold_and_dev_notes_explain_zero(good):
+    ev = {**EV, "insider_networks": 0, "holders_total": 10871}
+    v = votes(good, ev)
+    assert v["DEV"]["note"] == "dev heeft niets meer (0%), geen bundels gevonden"
+    assert v["HOLD"]["note"] == "top10 10.0%, grootste 1.0% (10.871 houders)"

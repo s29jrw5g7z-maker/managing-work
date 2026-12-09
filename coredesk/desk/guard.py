@@ -150,6 +150,39 @@ def bundle_pct(report: dict, supply: float) -> float:
     return held / supply * 100 if supply else 100.0
 
 
+VAULT_FIELDS = ("liquidityA", "liquidityB", "liquidityAAccount", "liquidityBAccount")
+
+
+def pool_accounts(report: dict, pool_address: str | None) -> set[str]:
+    """Every pool, its vaults and RugCheck's known AMM accounts: they hold the
+    coin for the market, not for a person, so they never count as holders."""
+    out = set()
+    for m in report.get("markets") or []:
+        out.update(str(m[k]) for k in ("pubkey", *VAULT_FIELDS) if m.get(k))
+    for addr, meta in (report.get("knownAccounts") or {}).items():
+        if isinstance(meta, dict) and meta.get("type") == "AMM":
+            out.add(addr)
+    if pool_address:
+        out.add(pool_address)
+    return out
+
+
+def rugcheck_holders(report: dict, exclude: set[str]) -> tuple[float, float] | None:
+    """(largest %, top-10 %) from RugCheck's topHolders, pools excluded; None without a usable list."""
+    rows = []
+    for h in report.get("topHolders") or []:
+        if not isinstance(h, dict) or h.get("address") in exclude or h.get("owner") in exclude:
+            continue
+        try:
+            rows.append(float(h["pct"]))
+        except (KeyError, TypeError, ValueError):
+            return None
+    if not rows:
+        return None
+    rows.sort(reverse=True)
+    return rows[0], sum(rows[:10])
+
+
 async def mint_check(mint: str) -> float:
     """Mint and freeze authority revoked, known token program, harmless
     extensions only. Returns the supply. Raises Reject (fail closed)."""
@@ -224,14 +257,19 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     ev["rugcheck_score"] = report.get("score")
 
     # 4. Holders (every pool and its vaults excluded by owner).
-    exclude = {m["pubkey"] for m in markets if m.get("pubkey")}
-    if c.pool_address:
-        exclude.add(c.pool_address)
+    exclude = pool_accounts(report, c.pool_address)
     holders = await rpc.get_largest_holders(c.mint, exclude_owners=exclude)
     if not holders:
         raise Reject("holders_unknown", "RPC returned no holders outside the pools")
     largest = float(holders[0]["amount"]) / supply * 100
     top10 = sum(float(h["amount"]) for h in holders[:10]) / supply * 100
+    # Cross-check with RugCheck's own holder list; the stricter of the two counts.
+    rc = rugcheck_holders(report, exclude)
+    if rc is not None:
+        if rc[0] - largest >= 1.0 or rc[1] - top10 >= 3.0:
+            logger.warning("holders %s: RPC largest %.2f%% top-10 %.2f%% (%d accounts), RugCheck %.2f%% / %.2f%%",
+                           c.symbol, largest, top10, len(holders), rc[0], rc[1])
+        largest, top10 = max(largest, rc[0]), max(top10, rc[1])
     if largest > CONFIG.max_single_holder_pct:
         raise Reject("single_holder", f"largest holder {largest:.1f}%")
     if top10 > CONFIG.max_top10_holder_pct:
@@ -240,7 +278,8 @@ async def check(c: Candidate, steps: list[str]) -> dict:
         amounts = sorted((float(h["amount"]) for h in holders[:20]), reverse=True)
         if amounts[0] > 0 and (amounts[0] - amounts[-1]) / amounts[0] < 0.15:
             raise Reject("creator_split", "top-20 balances nearly equal on a <1h-old token")
-    ev.update(largest_holder_pct=largest, top10_pct=top10, holder_count=len(holders))
+    ev.update(largest_holder_pct=largest, top10_pct=top10, holder_count=len(holders),
+              holders_total=report.get("totalHolders"), holders_checked="RPC+RugCheck" if rc else "RPC")
 
     # 5. Dev and bundles.
     creator = report.get("creator")
@@ -249,6 +288,10 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     if creator in load_denylist():
         raise Reject("known_rug_deployer", creator)
     dev = (await rpc.get_token_balance_raw(creator, c.mint)) / supply * 100
+    try:  # RugCheck's own count of the creator's tokens; the larger one counts
+        dev = max(dev, float(report.get("creatorBalance") or 0) / supply * 100)
+    except (TypeError, ValueError):
+        pass
     if dev > CONFIG.max_dev_holder_pct:
         raise Reject("dev_holder_pct", f"dev holds {dev:.1f}%")
     bundles = bundle_pct(report, supply)

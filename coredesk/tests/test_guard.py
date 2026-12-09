@@ -140,3 +140,28 @@ def test_total_loss_switches_desk_off(monkeypatch):
     assert loop.total_loss_hit() and "totaalverlies" in loop.kill_switch()
     monkeypatch.setattr(loop.db, "net_pnl_total_sol", lambda: -0.20)
     assert not loop.total_loss_hit()
+
+
+def test_known_amm_and_vault_accounts_are_not_holders(fakes, good):
+    # 2026-12-09: VCITY and Blip had a known AMM account as "top holder" (5.6% and 18.2%).
+    fakes["report"] = report(markets=[{"pubkey": "POOL1", "liquidityA": "VAULT_A", "lp": {"lpLockedPct": 100}}],
+                             knownAccounts={"AMM2": {"type": "AMM"}, "LOCK": {"type": "LOCKER"}})
+    fakes["holders"] = ([{"address": "VAULT_A", "owner": "X", "amount": str(SUPPLY // 3)},
+                         {"address": "B", "owner": "AMM2", "amount": str(SUPPLY // 5)}]
+                        + [{"address": f"A{i}", "owner": f"H{i}", "amount": str(SUPPLY // 100)} for i in range(10)])
+    ev, _, why = run(good)
+    assert why is None and ev["largest_holder_pct"] == pytest.approx(1.0)
+
+
+def test_rugcheck_holder_list_is_the_stricter_cross_check(fakes, good):
+    # The RPC list looks spread out, RugCheck sees one wallet with 12%: the stricter view counts.
+    fakes["report"] = report(topHolders=[{"address": "T1", "owner": "BIG", "pct": 12.0},
+                                         {"address": "T0", "owner": "POOL1", "pct": 40.0}])
+    ev, _, why = run(good)
+    assert ev is None and why.startswith("single_holder")
+
+
+def test_rugcheck_creator_balance_counts_for_dev(fakes, good):
+    fakes["report"] = report(creatorBalance=SUPPLY // 20)   # 5% while the RPC balance says 0
+    ev, _, why = run(good)
+    assert ev is None and why.startswith("dev_holder_pct")

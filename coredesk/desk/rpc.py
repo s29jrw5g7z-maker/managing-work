@@ -37,16 +37,30 @@ def _rate_limited_body(resp: httpx.Response) -> bool:
     return isinstance(err, dict) and (err.get("code") == -32429 or "rate limit" in str(err.get("message", "")).lower())
 
 
-async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
-    for wait in (*RATE_LIMIT_WAITS, None):
+WRITES = {"sendTransaction"}  # never sent twice: a timeout does not mean it did not land
+
+
+async def _post(client: httpx.AsyncClient, method: str, params: list) -> httpx.Response:
+    """One POST; a read that timed out or lost its connection is asked once more
+    (2026-12-09 audit: one dropped socket failed a whole guard pass or COPY's vote).
+    A write is never sent twice: a timeout does not mean it did not land."""
+    tries = 1 if method in WRITES else 2
+    for attempt in range(tries):
         try:
-            resp = await client.post(
-                CONFIG.solana_rpc_url,
-                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-                timeout=15,
-            )
+            return await client.post(CONFIG.solana_rpc_url, timeout=15,
+                                     json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        except httpx.TransportError as exc:
+            if attempt + 1 >= tries:
+                raise RPCError(f"RPC {method}: {type(exc).__name__}") from None
+            await asyncio.sleep(0.5)
         except httpx.HTTPError as exc:
             raise RPCError(f"RPC {method}: {type(exc).__name__}") from None
+    raise RPCError(f"RPC {method}: no answer")
+
+
+async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
+    for wait in (*RATE_LIMIT_WAITS, None):
+        resp = await _post(client, method, params)
         if wait is not None and resp.status_code == 200 and _rate_limited_body(resp):
             await asyncio.sleep(wait)  # some providers answer a rate limit as HTTP 200 with error -32429
             continue
@@ -55,9 +69,12 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
         await asyncio.sleep(wait)
     if resp.status_code != 200:
         raise RPCError(f"RPC {method}: HTTP {resp.status_code}")
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        raise RPCError(f"RPC {method}: geen JSON") from None
     if "error" in data:
-        raise RuntimeError(f"RPC {method} error: {data['error']}")
+        raise RPCError(f"RPC {method} error: {str(data['error'])[:200]}")
     return data["result"]
 
 
@@ -68,7 +85,7 @@ async def get_mint_authorities(mint: str) -> dict:
     async with http.session() as client:
         result = await _rpc(client, "getAccountInfo", [mint, {"encoding": "jsonParsed"}])
     if not result or not result.get("value"):
-        raise RuntimeError(f"no account info for mint {mint}")
+        raise RPCError(f"no account info for mint {mint}")
     parsed = result["value"]["data"]["parsed"]["info"]
     return {
         "mint_authority": parsed.get("mintAuthority"),
@@ -98,7 +115,7 @@ async def get_largest_holders(mint: str, exclude_owners: set[str] | None = None)
     holders = []
     for acc, info in zip(accounts, infos.get("value", [])):
         if not info:
-            raise RuntimeError(f"no account info for holder {acc['address']}")
+            raise RPCError(f"no account info for holder {acc['address']}")
         owner = info["data"]["parsed"]["info"]["owner"]
         if acc["address"] in exclude_owners or owner in exclude_owners:
             continue
@@ -228,16 +245,30 @@ async def get_parsed_transaction(signature: str) -> dict | None:
             "encoding": "jsonParsed", "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
 
 
+SIG_PAGES = 3   # up to 300 signatures back to find the account's first transaction
+
+
 async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
     """Did `owner` buy `mint` itself (paid SOL), rather than receive it? Looks
-    at the oldest transactions of its token account(s). Raises on RPC failure."""
+    at the oldest transactions of its token account(s). Raises on RPC failure.
+
+    The oldest transactions are found by paging back (2026-12-09 audit: only the
+    newest 50 were read, so a wallet that traded the coin often looked "airdropped")."""
     async with http.session() as client:
         accs = await _rpc(client, "getTokenAccountsByOwner", [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
         for acc in accs.get("value", []):
             if int(acc["account"]["data"]["parsed"]["info"]["tokenAmount"]["amount"]) <= 0:
                 continue
-            sigs = await _rpc(client, "getSignaturesForAddress", [acc["pubkey"], {"limit": 50}])
-            for sig in list(reversed(sigs or []))[:max_txs]:  # oldest first: the purchase that funded it
+            sigs: list[dict] = []
+            before = None
+            for _ in range(SIG_PAGES):
+                opts = {"limit": 100, **({"before": before} if before else {})}
+                page = await _rpc(client, "getSignaturesForAddress", [acc["pubkey"], opts]) or []
+                sigs.extend(page)
+                if len(page) < 100:
+                    break
+                before = page[-1]["signature"]
+            for sig in list(reversed(sigs))[:max_txs]:  # oldest first: the purchase that funded it
                 tx = await _rpc(client, "getTransaction", [sig["signature"], {
                     "encoding": "jsonParsed", "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
                 if bought_in_tx(tx, owner, mint):
