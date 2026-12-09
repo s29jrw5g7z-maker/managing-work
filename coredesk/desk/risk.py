@@ -150,6 +150,10 @@ async def _fetch_prices(mints: list[str]) -> tuple[list | None, dict | None]:
     async def jupiter_prices():
         try:
             return await jupiter.get_prices(mints)
+        except jupiter.PricePaused as exc:
+            if not str(exc).startswith("resting"):   # one line per failure, not one per 3 s
+                logger.info("risk: Jupiter prices failed: %s", exc)
+            return None
         except Exception as exc:  # noqa: BLE001
             logger.info("risk: Jupiter prices failed: %s", type(exc).__name__)
             return None
