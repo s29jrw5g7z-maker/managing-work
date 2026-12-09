@@ -126,6 +126,10 @@ def init_db() -> None:
             conn.execute("ALTER TABLE positions ADD COLUMN tp1_done INTEGER DEFAULT 0")
         except sqlite3.OperationalError:
             pass  # already there
+        try:  # added 2026-12-09: which part of the bot traded (bot, kopie, sniper), for the overview
+            conn.execute("ALTER TABLE exits ADD COLUMN source TEXT")
+        except sqlite3.OperationalError:
+            pass
 
 
 def _j(obj) -> str:
@@ -206,13 +210,13 @@ def open_positions() -> list[sqlite3.Row]:
 
 
 def log_exit(mint, symbol, reason, exit_price_usd, pnl_pct, mode=None, size_sol=None, gross_pnl_sol=None,
-             costs_sol=None, net_pnl_sol=None) -> None:
+             costs_sol=None, net_pnl_sol=None, source=None) -> None:
     with connect() as conn:
         conn.execute(
             "INSERT INTO exits (ts, mint, symbol, reason, exit_price_usd, pnl_pct, mode, size_sol, gross_pnl_sol, "
-            "costs_sol, net_pnl_sol) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "costs_sol, net_pnl_sol, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (time.time(), mint, symbol, reason, exit_price_usd, pnl_pct, mode, size_sol, gross_pnl_sol,
-             costs_sol, net_pnl_sol))
+             costs_sol, net_pnl_sol, source))
 
 
 def last_exit(mint: str) -> tuple[float, float | None] | None:

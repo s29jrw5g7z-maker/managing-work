@@ -111,6 +111,25 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 .steps li.bad:before{background:var(--r);box-shadow:0 0 8px var(--r)}
 .steps li:after{content:"";position:absolute;left:3.5px;top:14px;bottom:0;width:1px;background:var(--line2)}
 .steps li:last-child:after{display:none}
+.ov{padding:12px 14px}
+.lim{margin:2px 0 11px}.lim:last-child{margin-bottom:2px}
+.lim .t{display:flex;justify-content:space-between;font-size:12px;font-weight:700}
+.lim .t span{color:var(--mut);font-weight:500}
+.lim .bar2{height:7px;border-radius:7px;background:rgba(255,255,255,.07);margin-top:5px;overflow:hidden}
+.lim .bar2 i{display:block;height:100%;border-radius:7px;background:var(--g)}
+.lim.warn .bar2 i{background:var(--y)}.lim.hot .bar2 i{background:var(--r)}
+.lim .n{font-size:10.5px;color:var(--mut);margin-top:3px}
+.srcg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px}
+.src{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px}
+.src b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#c6ceda}
+.src .big{font-size:16px;font-weight:800;margin:4px 0 2px}
+.src .big.up{color:var(--g)}.src .big.dn{color:var(--r)}
+.src span{display:block;font-size:10.5px;color:var(--mut)}
+.tabs{display:flex;gap:6px;padding:10px 10px 0}
+.tabs button{flex:1;border:1px solid var(--line2);background:transparent;color:var(--mut);border-radius:10px;padding:6px;font:inherit;font-size:12px;font-weight:700}
+.tabs button.on{background:rgba(46,232,138,.12);color:var(--g);border-color:rgba(46,232,138,.4)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips span{font-size:11px;padding:3px 8px;border-radius:9px;background:rgba(255,255,255,.06);color:#c6ceda}
 .list{overflow:hidden}
 .it{display:flex;align-items:center;gap:11px;padding:11px 13px;border-top:1px solid var(--line)}
 .it:first-child{border-top:0}
@@ -196,8 +215,23 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   <div class="banner" id="banner"></div>
 
   <div class="jump">
-    <a href="#j-open">Posities</a><a href="#j-trades">Trades</a><a href="#j-burner">Wallet</a><a href="#j-agents">Agents</a><a href="#j-wallets">Wallets</a><a href="#j-log">Log</a>
+    <a href="#j-ov">Overzicht</a><a href="#j-open">Posities</a><a href="#j-trades">Trades</a><a href="#j-burner">Wallet</a><a href="#j-agents">Agents</a><a href="#j-wallets">Wallets</a><a href="#j-log">Log</a>
   </div>
+
+  <h3 id="j-ov">Remmen <span class="sp"></span><span class="sub">hoe ver van elke limiet</span></h3>
+  <div class="glass ov" id="ov-lim"></div>
+
+  <h3>Resultaat per bron <span class="sp"></span><span class="sub" id="ov-net"></span></h3>
+  <div class="glass">
+    <div class="tabs"><button id="ov-t-today" class="on">Vandaag</button><button id="ov-t-total">Totaal</button></div>
+    <div class="srcg" id="ov-src"></div>
+  </div>
+
+  <h3>Elke verkoop vandaag <span class="sp"></span><span class="sub" id="ov-trsub"></span></h3>
+  <div class="glass list" id="ov-trades"></div>
+
+  <h3>Sniper <span class="sp"></span><span class="sub" id="ov-snsub"></span></h3>
+  <div class="glass ov" id="ov-sniper"></div>
 
   <h3 id="j-open">Open posities</h3>
   <div class="glass list" id="open"></div>
@@ -327,6 +361,51 @@ function ago(ts, now){ const s=Math.max(0,now-ts); if(s<60) return Math.floor(s)
 function sym(s){ const t=String(s||"").replace(/^\$+/,"").trim(); return "$" + (/[\p{L}\p{N}]/u.test(t)?t:"?").slice(0,14); }
 function colorFor(s){ let h=0; for(const ch of String(s||"")) h=(h*31+ch.charCodeAt(0))>>>0; return COLORS[h%COLORS.length]; }
 function avatar(s){ const a=el("div","av", String(s||"?").replace(/[^A-Za-z0-9]/g,"").slice(0,1).toUpperCase()||"?"); a.style.background=colorFor(s); return a; }
+let ovTab="today";
+const SRC_NL={bot:"Bot",kopie:"Kopieën",sniper:"Sniper"};
+function fmtHold(s){ if(s==null) return "?"; s=Math.round(s); if(s<60) return s+"s"; if(s<3600) return Math.round(s/60)+"m"; return (s/3600).toFixed(1)+"u"; }
+function hhmm(ts){ return new Date(ts*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"}); }
+let lastOvState=null;
+function renderOverview(st){
+  lastOvState=st;
+  const ov=st.overview; if(!ov) return;
+  const lim=$("ov-lim"); clear(lim);
+  ov.limits.forEach(l=>{
+    const pct=l.max>0?Math.min(100,100*l.used/l.max):0;
+    const d=el("div","lim"+(pct>=80?" hot":(pct>=50?" warn":"")));
+    const t=el("div","t"); t.appendChild(el("b",null,l.name));
+    const fmt=v=>l.unit?Number(v).toFixed(4)+" "+l.unit:String(v);
+    t.appendChild(el("span",null,fmt(l.used)+" / "+fmt(l.max)+(l.unit?" · "+Number(Math.max(l.max-l.used,0)).toFixed(3)+" over":"")));
+    d.appendChild(t); const b=el("div","bar2"), i=el("i"); i.style.width=Math.max(2,pct)+"%"; b.appendChild(i); d.appendChild(b);
+    if(l.note) d.appendChild(el("div","n",l.note)); lim.appendChild(d);
+  });
+  $("ov-net").textContent=`vandaag ${sol(ov.today_net_sol)} · totaal ${sol(ov.total_net_sol)} SOL`;
+  const sg=$("ov-src"); clear(sg);
+  (ovTab==="today"?ov.today:ov.total).forEach(x=>{
+    const c=el("div","src"); c.appendChild(el("b",null,SRC_NL[x.source]||x.source));
+    c.appendChild(el("div","big "+(x.net_sol>0?"up":(x.net_sol<0?"dn":"")),sol(x.net_sol)));
+    c.appendChild(el("span",null,`${x.n} verkopen · ${x.win_rate==null?"–":x.win_rate+"%"} groen`));
+    c.appendChild(el("span",null,`winst gem. ${x.avg_win_pct==null?"–":"+"+x.avg_win_pct+"%"}`));
+    c.appendChild(el("span",null,`verlies gem. ${x.avg_loss_pct==null?"–":x.avg_loss_pct+"%"}`));
+    sg.appendChild(c);
+  });
+  const tl=$("ov-trades"); clear(tl);
+  const g=ov.trades_today.filter(t=>(t.sol||0)>0).length;
+  $("ov-trsub").textContent=`${ov.trades_today.length} · ${g} groen · ${ov.trades_today.length-g} rood`;
+  if(!ov.trades_today.length) tl.appendChild(el("div","empty","Vandaag nog niets verkocht"));
+  const rs={HARD_SL:"harde stop",TRAILING_STOP:"trailing stop",STAGNATION:"bleef hangen",TP1:"winst gepakt",TIMEOUT:"tijd op",stop_loss:"stop-loss",break_even:"rest op instap",trailing_stop:"trailing stop",take_profit:"helft verkocht",manual_flatten:"flatten",copy_exit:"wallet verkocht"};
+  ov.trades_today.forEach(t=>tl.appendChild(item(t.symbol, sym(t.symbol)+" · "+({bot:"Bot",kopie:"Kopie",sniper:"Sniper"}[t.src]||t.src),
+     `${hhmm(t.ts)} · ${rs[t.reason]||t.reason} · ${fmtHold(t.hold_s)} · ${Number(t.size_sol||0).toFixed(3)} SOL`,
+     sol(t.sol)+" SOL", (t.pnl_pct>=0?"+":"")+Number(t.pnl_pct||0).toFixed(1)+"%", (t.sol||0)>=0?"up":"dn")));
+  const sn=$("ov-sniper"); clear(sn);
+  if(!ov.sniper){ $("ov-snsub").textContent="uit"; sn.appendChild(el("div","sub","Sniper draait niet (alleen live).")); return; }
+  const x=ov.sniper; $("ov-snsub").textContent="sinds herstart "+hhmm(x.since);
+  const row=(k,v)=>{ const d=el("div","lim"); const t=el("div","t"); t.appendChild(el("b",null,k)); t.appendChild(el("span",null,v)); d.appendChild(t); sn.appendChild(d); };
+  row("Nieuwe coins bekeken", String(x.seen));
+  row("Gekocht", `${x.passed} (${x.passed_volume} via de volumeregel)`);
+  row("Open nu", `${x.open} / ${st.overview.limits[4].max}`);
+  const ch=el("div","chips"); x.rejects.forEach(r=>ch.appendChild(el("span",null,`${r.reason} ${r.n}`))); sn.appendChild(ch);
+}
 function item(s, title, sub, val, valSub, cls){
   const it=el("div","it"); it.appendChild(avatar(s));
   const m=el("div","m"); m.appendChild(el("b",null,title)); m.appendChild(el("span",null,sub)); it.appendChild(m);
@@ -498,6 +577,8 @@ function render(st){
   st.open.forEach(p=>op.appendChild(item(p.symbol, sym(p.symbol), `${Number(p.size_sol).toFixed(4)} SOL · ${p.agree||"?"}/8 eens${p.trailing?" · trailing aan":""}`,
      (p.pnl_pct>=0?"+":"")+p.pnl_pct.toFixed(1)+"%", null, p.pnl_pct>=0?"up":"dn")));
 
+  renderOverview(st);
+
   const tr=$("trades"); clear(tr);
   const green=st.exits.filter(e=>(e.sol||0)>0).length; $("trsub").textContent=`${green} groen · ${st.exits.length-green} rood`;
   if(!st.exits.length) tr.appendChild(el("div","empty","Nog geen gesloten trades"));
@@ -603,6 +684,8 @@ async function post(path, body){
   return r.ok ? r.json() : null;
 }
 let cwAll=false;
+["today","total"].forEach(k=>{ $("ov-t-"+k).onclick=()=>{ ovTab=k; $("ov-t-today").classList.toggle("on",k==="today");
+  $("ov-t-total").classList.toggle("on",k==="total"); if(lastOvState) renderOverview(lastOvState); }; });
 $("cw-more").onclick=()=>{ cwAll=!cwAll; renderCopyWallets(lastWallets); };
 let lastWallets=[];
 function renderCopyWallets(ws){

@@ -188,6 +188,88 @@ def cached_state() -> bytes:
         return _state_cache["body"]
 
 
+SNIPER_REJECT_NL = {"slot0_bundle": "bundel bij lancering", "dev_allocation": "dev kocht te veel",
+                    "dev_dump": "dev verkocht", "low_buyers": "te weinig kopers", "low_velocity": "koopdruk zakt",
+                    "out_of_sol_range": "te weinig of te veel SOL", "low_ratio": "te veel verkopen",
+                    "unsupported_mode": "onbekend lanceertype"}
+
+
+def exit_source(row) -> str:
+    """bot, kopie or sniper. Exits before 2026-12-09 18:30 carry no source: the mode and the
+    position's agree (copies are bought with agree=0) tell it."""
+    if row["source"]:
+        return row["source"]
+    if row["mode"] == "pump":
+        return "sniper"
+    return "kopie" if row["agree"] == 0 else "bot"
+
+
+def _source_stats(rows: list) -> list[dict]:
+    out = []
+    for src in ("bot", "kopie", "sniper"):
+        rs = [r for r in rows if r["src"] == src]
+        wins = [r for r in rs if (r["sol"] or 0) > 0]
+        losses = [r for r in rs if (r["sol"] or 0) <= 0]
+
+        def avg(xs):
+            return round(sum(x["pnl_pct"] or 0 for x in xs) / len(xs), 1) if xs else None
+        out.append({"source": src, "n": len(rs), "wins": len(wins),
+                    "win_rate": round(100 * len(wins) / len(rs)) if rs else None,
+                    "avg_win_pct": avg(wins), "avg_loss_pct": avg(losses),
+                    "net_sol": round(sum(r["sol"] or 0 for r in rs), 4)})
+    return out
+
+
+def overview(conn, now: float | None = None) -> dict:
+    """Everything to keep exact track: the brakes, the result per part of the bot, every sale of
+    today and the sniper's funnel. Read-only."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    now = now or time.time()
+    local = datetime.fromtimestamp(now, ZoneInfo("Europe/Amsterdam"))
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    rows = _rows(conn, "SELECT e.ts, e.mint, e.symbol, e.reason, e.pnl_pct, e.size_sol, e.mode, e.source, "
+                       "COALESCE(e.net_pnl_sol, e.gross_pnl_sol) AS sol, p.agree, p.entry_ts "
+                       "FROM exits e LEFT JOIN positions p ON p.mint = e.mint ORDER BY e.ts")
+    allr = [{"ts": r["ts"], "symbol": r["symbol"], "reason": r["reason"], "pnl_pct": r["pnl_pct"],
+             "size_sol": r["size_sol"], "sol": r["sol"], "src": exit_source(r),
+             "hold_s": (r["ts"] - r["entry_ts"]) if r["entry_ts"] and r["entry_ts"] <= r["ts"] else None}
+            for r in rows]
+    today = [r for r in allr if r["ts"] >= midnight]
+
+    stack = CONFIG.stack_size_sol
+    total_net = sum(r["sol"] or 0 for r in allr)
+    sniper_open, sniper = 0, None
+    try:
+        from . import fastclimb
+        eng = fastclimb.ENGINE
+        if eng is not None:
+            m = eng.momentum
+            sniper_open = len(eng.positions)
+            rej = sorted(((k, v) for k, v in m.rejections.items() if v), key=lambda kv: -kv[1])
+            sniper = {"status": eng.status, "since": eng.started_at, "seen": m.launches_seen, "passed": m.passed,
+                      "passed_volume": getattr(m, "passed_volume", 0), "open": sniper_open,
+                      "rejects": [{"reason": SNIPER_REJECT_NL.get(k, k), "n": v} for k, v in rej[:6]]}
+    except Exception:  # noqa: BLE001  the overview never breaks the dashboard
+        sniper = None
+    limits = [
+        {"name": "Totaalverlies-rem", "used": round(max(-total_net, 0), 4),
+         "max": round(CONFIG.total_loss_limit_pct / 100 * stack, 4), "unit": "SOL",
+         "note": "bij het maximum zet de bot zichzelf uit en verkoopt alles"},
+        {"name": "Daglimiet", "used": round(max(-db.net_pnl_today_sol(), 0), 4),
+         "max": round(CONFIG.daily_loss_limit_pct / 100 * stack, 4), "unit": "SOL", "note": "verlies vandaag (UTC)"},
+        {"name": "Buys dit uur", "used": db.buys_in_last_hour(), "max": CONFIG.max_trades_per_hour, "unit": "",
+         "note": "bot en kopieën"},
+        {"name": "Open posities", "used": len(db.open_positions()), "max": CONFIG.max_open_positions, "unit": "",
+         "note": "bot, kopieën en sniper samen"},
+        {"name": "Sniper open", "used": sniper_open, "max": CONFIG.fc_max_positions, "unit": "", "note": ""},
+    ]
+    return {"limits": limits, "today": _source_stats(today), "total": _source_stats(allr),
+            "today_net_sol": round(sum(r["sol"] or 0 for r in today), 4), "total_net_sol": round(total_net, 4),
+            "trades_today": [{**r, "reason": r["reason"]} for r in reversed(today)][:60],
+            "sniper": sniper}
+
+
 def build_state() -> dict:
     if not Path(CONFIG.db_path).exists():
         db.init_db()
@@ -230,6 +312,7 @@ def build_state() -> dict:
                                   "GROUP BY stage, outcome", (day,))
         copy_signals = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='copy' AND ts>?", (day,))
         held_mints = _rows(conn, "SELECT mint FROM positions WHERE entry_ts>?", (day,))
+        ov = overview(conn)
         day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
                                 "ORDER BY id DESC LIMIT 3000", (time.time() - 86400,))
     finally:
@@ -335,7 +418,7 @@ def build_state() -> dict:
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": speed,
         "learn": learn.scorecard(learn_votes, learn_shadows),
-        "copy_wallets": wallets, "funnel": funnel,
+        "copy_wallets": wallets, "funnel": funnel, "overview": ov,
         "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}

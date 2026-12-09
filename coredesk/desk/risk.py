@@ -46,8 +46,13 @@ def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
         net = gross - trade_costs
     else:
         trade_costs = net = None
+    try:
+        agree = pos["agree"]
+    except (KeyError, IndexError):
+        agree = None
     db.log_exit(pos["mint"], pos["symbol"], reason, price or 0.0, pnl_pct, mode=mode, size_sol=size,
-                gross_pnl_sol=gross, costs_sol=trade_costs, net_pnl_sol=net)
+                gross_pnl_sol=gross, costs_sol=trade_costs, net_pnl_sol=net,
+                source="kopie" if agree == 0 else "bot")  # copies are bought with agree=0
     shown = net if net is not None else gross
     alerts.notify(f"Verkocht ${pos['symbol']}: {shown:+.4f} SOL ({pnl_pct:+.1f}%, {REASON_NL.get(reason, reason)})")
     db.log_event("sell", f"Verkocht ${pos['symbol']} {shown:+.4f} SOL ({REASON_NL.get(reason, reason)})",

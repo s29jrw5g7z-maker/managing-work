@@ -872,7 +872,7 @@ class FastClimbSniperEngine:
         self.positions.pop(pos.mint, None)
         db.close_position(pos.mint)
         db.log_exit(pos.mint, pos.symbol, reason, pos.last_price, pnl_pct, mode="pump", size_sol=pos.entry_sol,
-                    gross_pnl_sol=net_sol, costs_sol=None, net_pnl_sol=net_sol)
+                    gross_pnl_sol=net_sol, costs_sol=None, net_pnl_sol=net_sol, source="sniper")
         peak_pct = (pos.peak_price / pos.entry_price - 1) * 100 if pos.entry_price else 0.0
         row = {"ts": time.time(), "mint": pos.mint, "symbol": pos.symbol, "slot0_buyers": pos.slot0_buyers,
                "entry_sol_velocity": pos.entry_velocity, "detection_latency_ms": pos.detect_ms,
