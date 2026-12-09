@@ -1,7 +1,7 @@
 # Wallets the COPY agent follows: one Solana address per line.
 # COPY votes yes only when one of these wallets BOUGHT the coin itself (paid
 # SOL). Coins that were only sent to it (airdrops) are ignored: scammers drop
-# coins into well-known wallets to fake interest. Up to 10 are checked per coin.
+# coins into well-known wallets to fake interest. All of them are checked per coin (at most 30; edit the list in the dashboard).
 #
 # Source: kolscan.io leaderboard and madeonsol.com, 8 Dec 2026 (snapshots, not
 # verified by the bot). On-chain check of 8 Dec 2026 in the comments.
@@ -26,3 +26,7 @@ DrJ6SnDXkEsPeGdmSs93v5rwWumv5QMvAGSZjAyWSd5o
 6HJetMbdHBuk3mLUainxAPpBpWzDgYbHGTS2TqDAUSX2
 # marcell: inactive (last trade 4+ days ago), stats from 1 Apr 2026
 FixmSpsBa7ew26gWdiqpoMAgKRFgbSXFbGAgfMZw67X
+# Gebruiker 1: added at the user's request on 9 Dec 2026 (active: trades on 9 Dec)
+8ZN71XTdVo8yRovnGLmNgW3Tgniw6A4J3JGLvPD686FP
+# Gebruiker 2: added at the user's request on 9 Dec 2026 (no transactions found on 9 Dec)
+ESzv76MdjyiaNikq9trqoP2VxyDSxJKxuhL21vKuUWs5

@@ -34,3 +34,22 @@ def test_log_rows_say_who_acted_and_why():
     assert r["who"] == "CORE" and r["title"] == "$ABC · 3/8 agents ja" and "WHALE" in r["sub"]
     r = dashboard.log_row({"ts": 1.0, "kind": "buy", "symbol": "ABC", "text": "Gekocht $ABC", "data_json": None})
     assert (r["who"], r["tone"]) == ("EXECUTE", "good")
+
+
+def test_today_counts_only_trades_since_amsterdam_midnight():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from desk import dashboard
+    tz = ZoneInfo("Europe/Amsterdam")
+    now = datetime(2026, 12, 9, 10, 0, tzinfo=tz).timestamp()
+    exits = [
+        {"ts": datetime(2026, 12, 8, 23, 50, tzinfo=tz).timestamp(), "symbol": "OLD", "pnl_pct": 50.0,
+         "net_pnl_sol": None, "gross_pnl_sol": 0.05},
+        {"ts": datetime(2026, 12, 9, 0, 30, tzinfo=tz).timestamp(), "symbol": "UEI", "pnl_pct": 14.5,
+         "net_pnl_sol": None, "gross_pnl_sol": 0.0145},
+        {"ts": datetime(2026, 12, 9, 5, 0, tzinfo=tz).timestamp(), "symbol": "BITCAT", "pnl_pct": -9.0,
+         "net_pnl_sol": None, "gross_pnl_sol": -0.009},
+    ]
+    t = dashboard.today_summary(exits, now)
+    assert t["trades"] == 2 and t["wins"] == 1 and t["losses"] == 1
+    assert abs(t["pnl_sol"] - 0.0055) < 1e-9 and t["best"] == {"symbol": "UEI", "pnl_pct": 14.5}

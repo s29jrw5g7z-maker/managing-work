@@ -148,6 +148,21 @@ def log_row(e: dict) -> dict:
     return {"ts": e["ts"], "who": who, "tone": tone, "title": e.get("text") or "", "sub": ""}
 
 
+def today_summary(exits: list, now: float | None = None) -> dict:
+    """Result of the trades closed since midnight, Amsterdam time."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/Amsterdam")
+    now_dt = datetime.fromtimestamp(time.time() if now is None else now, tz)
+    start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    day = [e for e in exits if e["ts"] >= start]
+    pnl = [(e["net_pnl_sol"] if e["net_pnl_sol"] is not None else (e["gross_pnl_sol"] or 0.0)) for e in day]
+    best = max(day, key=lambda e: e["pnl_pct"] or 0, default=None)
+    return {"trades": len(day), "pnl_sol": round(sum(pnl), 6), "wins": sum(1 for p in pnl if p > 0),
+            "losses": sum(1 for p in pnl if p <= 0),
+            "best": {"symbol": best["symbol"], "pnl_pct": best["pnl_pct"]} if best and (best["pnl_pct"] or 0) > 0 else None}
+
+
 def build_state() -> dict:
     if not Path(CONFIG.db_path).exists():
         db.init_db()
@@ -236,6 +251,7 @@ def build_state() -> dict:
         "wallet": walletbal.view(bal),
         "stack": stack, "balance": bal, "multiple": bal / stack if stack else 1.0,
         "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve,
+        "today": today_summary(exits),
         "scanned": scanned[0]["n"] if scanned else 0, "signals": total_yes[0]["n"] if total_yes else 0,
         "open": [{"symbol": p["symbol"], "size_sol": p["size_sol"], "agree": p["agree"],
                   "pnl_pct": ((p["last_price_usd"] or 0) / p["entry_price_usd"] - 1) * 100 if p["entry_price_usd"] else 0,
