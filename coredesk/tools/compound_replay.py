@@ -28,11 +28,14 @@ class Position:
 
 
 class Replay:
-    def __init__(self, cash, goal, fee_bps):
+    def __init__(self, cash, goal, fee_bps, *, fraction=FRACTION, stop=STOP, trail=TRAIL):
         self.cash, self.goal = money(cash), money(goal)
         self.fee = money(fee_bps) / 10000
         if not (0 < self.cash < self.goal and self.fee < 1):
             raise ValueError("require 0 < cash < goal and fee_bps < 10000")
+        self.fraction, self.stop, self.trail = map(money, (fraction, stop, trail))
+        if not (0 < self.fraction <= 1 and 0 < self.stop < 1 and 0 < self.trail < 1):
+            raise ValueError("invalid risk parameters")
         self.positions = {}
         self.last_ts = None
         self.stopped = False
@@ -69,9 +72,9 @@ class Replay:
             pos.peak = max(pos.peak, pos.quote)
             if mint in dev_alerts:
                 self._sell(mint, ts, "dev_alert")
-            elif pos.quote <= pos.entry * (1 - STOP):
+            elif pos.quote <= pos.entry * (1 - self.stop):
                 self._sell(mint, ts, "stop")
-            elif pos.peak > pos.entry and pos.quote <= pos.peak * (1 - TRAIL):
+            elif pos.peak > pos.entry and pos.quote <= pos.peak * (1 - self.trail):
                 self._sell(mint, ts, "trail")
 
         # Input order breaks simultaneous signal ties; never use future snapshots.
@@ -87,7 +90,7 @@ class Replay:
             price = money(signal["buy_price"])
             if not price or mint not in quotes or not quotes[mint]:
                 continue  # do not enter without an observed exit quote
-            spend = self.cash * FRACTION
+            spend = self.cash * self.fraction
             units = spend * (1 - self.fee) / price
             self.cash -= spend
             self.positions[mint] = Position(units, price, price, quotes[mint])
