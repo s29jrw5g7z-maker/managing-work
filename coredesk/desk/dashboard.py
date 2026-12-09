@@ -175,6 +175,24 @@ def today_summary(exits: list, now: float | None = None) -> dict:
             "best": {"symbol": best["symbol"], "pnl_pct": best["pnl_pct"]} if best and (best["pnl_pct"] or 0) > 0 else None}
 
 
+def performance(exits: list, stack: float) -> dict:
+    """Win rate, profit factor, peak and drop from the peak over every closed trade
+    (the bot's own bookkeeping after estimated costs). Read-only figures for the dashboard;
+    no trading rule uses them."""
+    pnl = [(e["net_pnl_sol"] if e["net_pnl_sol"] is not None else (e["gross_pnl_sol"] or 0.0)) for e in exits]
+    won = sum(p for p in pnl if p > 0)
+    lost = -sum(p for p in pnl if p <= 0)
+    bal = peak = stack
+    for p in pnl:
+        bal += p
+        peak = max(peak, bal)
+    return {"win_rate": round(100 * sum(1 for p in pnl if p > 0) / len(pnl)) if pnl else None,
+            "profit_factor": round(won / lost, 2) if lost > 0 else None,
+            "won_sol": round(won, 6), "lost_sol": round(lost, 6),
+            "peak_sol": round(peak, 6),
+            "drawdown_pct": round((peak - bal) / peak * 100, 1) if peak > 0 else 0.0}
+
+
 STATE_TTL = 1.5                 # several open tabs share one build (it reads the whole day from SQLite)
 _state_lock = threading.Lock()
 _state_cache: dict = {"at": 0.0, "body": b""}
@@ -505,6 +523,7 @@ def build_state() -> dict:
         bal += e["net_pnl_sol"] if e["net_pnl_sol"] is not None else (e["gross_pnl_sol"] or 0.0)
         curve.append(bal)
     wins = sum(1 for e in exits if (e["net_pnl_sol"] if e["net_pnl_sol"] is not None else e["gross_pnl_sol"] or 0) > 0)
+    perf = performance(exits, stack)
 
     per_agent = {a: [] for a in agents.AGENTS}
     for v in recent_votes:
@@ -549,7 +568,7 @@ def build_state() -> dict:
         "mode": "live" if CONFIG.live_trading else "paper",
         "wallet": wallet_view,
         "stack": stack, "balance": bal, "multiple": bal / stack if stack else 1.0,
-        "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve,
+        "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve, "perf": perf,
         "today": today_summary(exits),
         "scanned": slow["scanned"], "signals": total_yes[0]["n"] if total_yes else 0,
         "open": [{"symbol": p["symbol"], "size_sol": p["size_sol"], "agree": p["agree"],

@@ -251,6 +251,10 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
     <div class="st"><b class="mono" id="s-sig">0</b><span>door filters</span></div>
     <div class="st"><b class="mono" id="s-tr">0</b><span>trades</span></div>
     <div class="st"><b class="mono" id="s-wl">0/0</b><span>w / l</span></div>
+    <div class="st"><b class="mono" id="s-wr">–</b><span>winrate</span></div>
+    <div class="st"><b class="mono" id="s-pf">–</b><span>winstfactor</span></div>
+    <div class="st"><b class="mono" id="s-peak">–</b><span>piek SOL</span></div>
+    <div class="st"><b class="mono" id="s-dd">–</b><span>van piek</span></div>
   </div>
   <div class="glass funnel" id="funnel" aria-label="Laatste 24 uur"></div>
   <div class="kill" id="kill"></div>
@@ -295,7 +299,8 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   <div class="glass list" id="tl"></div>
 
   <h3 id="j-log">Live log <span class="sp"></span><span class="sub">scout → guard → core → execute</span></h3>
-  <div class="glass log" id="log"></div>
+  <div class="glass"><div class="tabs" id="log-tabs"><button data-lt="all" class="on">Alles</button><button data-lt="debate">Debat</button><button data-lt="trades">Trades</button></div>
+  <div class="log" id="log"></div></div>
 
   <h3>Nu bezig</h3>
   <div class="glass coin" id="coin"></div>
@@ -378,10 +383,14 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
     <div class="st"><b class="mono" id="rc-wl"></b><span>groen/rood</span></div>
     <div class="st"><b class="mono up" id="rc-best"></b><span>beste</span></div>
     <div class="st"><b class="mono dn" id="rc-worst"></b><span>slechtste</span></div>
+    <div class="st"><b class="mono" id="rc-wr"></b><span>winrate</span></div>
+    <div class="st"><b class="mono" id="rc-pf"></b><span>winstfactor, alles</span></div>
+    <div class="st"><b class="mono" id="rc-dd"></b><span>van piek, alles</span></div>
   </div>
   <div class="sub" id="rc-costs"></div>
   <div class="sub" id="rc-bar" style="margin-top:6px"></div>
-  <button class="btn" style="width:100%;margin-top:14px" data-close>Sluiten</button>
+  <button class="btn pri" style="width:100%;margin-top:14px" id="rc-copy">Kopieer nachtrapport</button>
+  <button class="btn" style="width:100%;margin-top:8px" data-close>Sluiten</button>
 </div></div>
 
 <script>
@@ -484,6 +493,10 @@ function chart(curve){
   if(!curve || curve.length<2){ s.appendChild(sv("line",{x1:0,y1:80,x2:400,y2:80,stroke:"#1b222c","stroke-width":2})); return; }
   const lo=Math.min(...curve), hi=Math.max(...curve), span=(hi-lo)||1;
   const pts=curve.map((v,i)=>[i/(curve.length-1)*396+2, 102-(v-lo)/span*92]);
+  // Dashed lines: the start stake and the peak, so the drop from the top is visible at a glance.
+  const yStart=(102-(curve[0]-lo)/span*92).toFixed(1), yPeak=(102-(hi-lo)/span*92).toFixed(1);
+  s.appendChild(sv("line",{x1:0,x2:400,y1:yStart,y2:yStart,stroke:"#8a94a3","stroke-width":1,"stroke-dasharray":"4 4","vector-effect":"non-scaling-stroke",opacity:.55}));
+  if(hi>curve[0]) s.appendChild(sv("line",{x1:0,x2:400,y1:yPeak,y2:yPeak,stroke:"#ffd23f","stroke-width":1,"stroke-dasharray":"2 5","vector-effect":"non-scaling-stroke",opacity:.6}));
   const up=curve[curve.length-1]>=curve[0], c=up?"#2ee88a":"#ff4d6a";
   const defs=sv("defs",{}); const g=sv("linearGradient",{id:"fill",x1:0,y1:0,x2:0,y2:1});
   g.appendChild(sv("stop",{offset:"0","stop-color":c,"stop-opacity":"0.35"})); g.appendChild(sv("stop",{offset:"1","stop-color":c,"stop-opacity":"0"}));
@@ -537,7 +550,11 @@ function coinCard(st){
   c.appendChild(ul);
 }
 
-function liveLog(rows){
+let logTab="all", lastLog=[], lastState=null;
+const LOG_TABS={debate:/^(CORE|GUARD)$/, trades:/^(EXECUTE|RISK|COPY|KILL)$/};
+function liveLog(all){
+  lastLog=all||[];
+  const f=LOG_TABS[logTab], rows=f?lastLog.filter(r=>f.test(r.who||"")):lastLog;
   const box=$("log"); clear(box);
   if(!rows.length){ box.appendChild(el("div","lr",null)).appendChild(el("div","tx","Nog niets gecheckt")); return; }
   rows.forEach(r=>{ const row=el("div","lr "+(r.tone||"info"));
@@ -649,6 +666,12 @@ function render(st){
   }
   chart(st.curve);
   $("s-scan").textContent=st.scanned; $("s-sig").textContent=st.passed; $("s-tr").textContent=st.trades; $("s-wl").textContent=st.wins+"/"+st.losses;
+  const pf=st.perf||{};
+  $("s-wr").textContent=pf.win_rate==null?"–":pf.win_rate+"%";
+  $("s-pf").textContent=pf.profit_factor==null?(pf.won_sol>0?"∞":"–"):Number(pf.profit_factor).toFixed(2);
+  $("s-peak").textContent=pf.peak_sol==null?"–":Number(pf.peak_sol).toFixed(3);
+  $("s-dd").textContent=pf.drawdown_pct==null?"–":(pf.drawdown_pct>0?"-":"")+Number(pf.drawdown_pct).toFixed(1)+"%";
+  $("s-dd").className="mono"+(pf.drawdown_pct>0?" dn":"");
   const k=$("kill"); if(st.kill && !st.paused){ k.style.display="block"; k.textContent="Kill switch actief: "+st.kill+" — geen nieuwe buys, exits lopen door."; } else k.style.display="none";
 
   const tk=$("ticker"); clear(tk);
@@ -749,6 +772,12 @@ function render(st){
   $("rc-big").className="big mono "+(rc.end_sol>=rc.start_sol?"up":"dn");
   $("rc-scan").textContent=rc.scanned; $("rc-pass").textContent=rc.passed_guard; $("rc-tr").textContent=rc.closed; $("rc-wl").textContent=rc.wins+"/"+rc.losses;
   $("rc-best").textContent=rc.best?sym(rc.best)+" "+sol(rc.best_sol,3):"–"; $("rc-worst").textContent=rc.worst?sym(rc.worst)+" "+sol(rc.worst_sol,3):"–";
+  const rp=st.perf||{};
+  const rn=Number(rc.wins||0)+Number(rc.losses||0);
+  $("rc-wr").textContent=rn?Math.round(100*rc.wins/rn)+"%":"–";
+  $("rc-pf").textContent=rp.profit_factor==null?(rp.won_sol>0?"∞":"–"):Number(rp.profit_factor).toFixed(2);
+  $("rc-dd").textContent=rp.drawdown_pct?"-"+Number(rp.drawdown_pct).toFixed(1)+"%":"0%";
+  lastState=st;
   $("rc-costs").textContent=`Kosten afgetrokken: ${Number(rc.costs_sol).toFixed(4)} SOL · resultaat ${sol(rc.net_sol)} SOL (${Number(rc.multiple).toFixed(2)}x)`;
   $("rc-bar").textContent=st.mode==="live"?"Live: echte trades. Kosten zijn geschat; je wallet in Phantom is de waarheid.":rc.meets_paper_bar?"Paper-test gehaald (50 trades, winst na kosten).":"Paper-test nog niet gehaald (50 trades, winst na kosten).";
 
@@ -869,6 +898,26 @@ $("b-flat").onclick=async()=>{
 };
 $("b-conn").onclick=()=>$("conn").classList.add("on");
 $("b-recap").onclick=()=>$("recap").classList.add("on");
+
+function recapText(st){
+  const rc=st.recap||{}, p=st.perf||{};
+  return ["Core Desk – nachtrapport ("+(st.mode==="live"?"live":"papier")+", na geschatte kosten)",
+    `Saldo bot-boekhouding: ${Number(rc.start_sol).toFixed(3)} → ${Number(rc.end_sol).toFixed(3)} SOL (${sol(rc.net_sol)} SOL)`,
+    `Trades: ${rc.closed} (${rc.wins} groen, ${rc.losses} rood)${(rc.wins+rc.losses)?" · winrate "+Math.round(100*rc.wins/(rc.wins+rc.losses))+"%":""}`,
+    `Alle trades: winrate ${p.win_rate==null?"–":p.win_rate+"%"} · winstfactor ${p.profit_factor==null?"–":Number(p.profit_factor).toFixed(2)}`,
+    `Piek ${p.peak_sol==null?"–":Number(p.peak_sol).toFixed(3)} SOL · nu ${p.drawdown_pct?"-"+Number(p.drawdown_pct).toFixed(1):"0"}% van de piek`,
+    `Bekeken ${rc.scanned} · door guard ${rc.passed_guard} · kosten ${Number(rc.costs_sol||0).toFixed(4)} SOL`,
+    `Beste: ${rc.best?sym(rc.best)+" "+sol(rc.best_sol,3):"–"} · slechtste: ${rc.worst?sym(rc.worst)+" "+sol(rc.worst_sol,3):"–"}`].join("\n");
+}
+$("rc-copy").onclick=()=>{
+  if(!lastState){ toast("Nog geen gegevens"); return; }
+  const t=recapText(lastState);
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(()=>toast("Nachtrapport gekopieerd"),()=>toast("Kopiëren lukte niet"));
+  else toast("Kopiëren wordt hier niet ondersteund");
+};
+document.querySelectorAll("#log-tabs button").forEach(b=>b.onclick=()=>{
+  logTab=b.dataset.lt; document.querySelectorAll("#log-tabs button").forEach(x=>x.className=x===b?"on":""); liveLog(lastLog);
+});
 document.querySelectorAll(".sheet").forEach(s=>s.addEventListener("click",e=>{ if(e.target===s||e.target.hasAttribute("data-close")) s.classList.remove("on"); }));
 tick();
 </script>
