@@ -174,3 +174,52 @@ def test_six_buyers_only_on_high_volume():
     # 5 buyers never pass, however much volume
     e, res = _climb(5, 2_000_000_000)
     assert res is None
+
+
+def test_curve_state_reads_creator_and_mayhem():
+    raw = bytes(49) + bytes(k(7)) + b"\x01" + bytes(10)
+    assert fc.curve_state(raw) == (k(7), True)
+    assert fc.curve_state(bytes(49) + bytes(k(7))) == (k(7), False)
+
+
+def _snipe(monkeypatch, curve_reply):
+    import asyncio
+    from solders.hash import Hash
+    from desk import rpc as rpcmod
+    eng = fc.FastClimbSniperEngine()
+    eng.status, eng.exec.payer, eng.exec.blockhash = "RUNNING", k(3), Hash.default()
+    built = []
+
+    async def bal(_):
+        return 10 * fc.LAMPORTS
+
+    async def fake_rpc(method, params):
+        if isinstance(curve_reply, Exception):
+            raise curve_reply
+        return curve_reply
+
+    def capture(payer, ixs, *a, **kw):
+        built.append(ixs)
+        raise RuntimeError("stop before sending")
+    monkeypatch.setattr(rpcmod, "get_sol_balance", bal)
+    monkeypatch.setattr(eng.exec, "rpc", fake_rpc)
+    monkeypatch.setattr(fc, "build_unsigned", capture)
+    ln = fc.Launch(mint=str(k(1)), curve=str(fc.bonding_curve_pda(k(1))), creator=str(k(99)), symbol="S",
+                   token_program=fc.TOKEN_LEGACY, supply=10**15, create_slot=1, created_at=0.0,
+                   vsol=30_000_000_000, vtoken=10**15)
+    asyncio.run(eng._buy(ln, 0.0))
+    return built
+
+
+def test_snipe_pays_the_curves_creator_vault(monkeypatch):
+    # 2026-12-09: the create event named one creator, the curve another; pump.fun checks the curve's
+    raw = bytes(49) + bytes(k(7)) + b"\x00" + bytes(100)
+    reply = {"value": {"data": [base64.b64encode(raw).decode(), "base64"]}}
+    built = _snipe(monkeypatch, reply)
+    keys = [a.pubkey for a in built[0][1].accounts]
+    assert fc.creator_vault_pda(k(7)) in keys and fc.creator_vault_pda(k(99)) not in keys
+
+
+def test_snipe_without_curve_data_does_not_buy(monkeypatch):
+    assert _snipe(monkeypatch, RuntimeError("429")) == []
+    assert _snipe(monkeypatch, {"value": None}) == []

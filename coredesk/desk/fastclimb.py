@@ -167,6 +167,15 @@ def decode_event(b64: str, create_v2_hint: bool = False) -> dict | None:
     return None
 
 
+def curve_state(raw: bytes) -> tuple[Pubkey, bool]:
+    """BondingCurve account -> (creator, is_mayhem_mode). The program derives the creator vault
+    from this creator, which can differ from the CreateEvent's creator (2026-12-09: a buy with the
+    event's creator failed with ConstraintSeeds 2006 on creator_vault)."""
+    if len(raw) < 81:
+        raise ValueError("bonding curve account too short")
+    return Pubkey.from_bytes(raw[49:81]), len(raw) > 81 and raw[81] == 1
+
+
 def parse_logs(logs: list[str]) -> list[dict]:
     v2 = any("Instruction: CreateV2" in ln for ln in logs)
     out = []
@@ -718,21 +727,29 @@ class FastClimbSniperEngine:
                 return
             size = sniper_size_lamports()
             try:
-                bal = await rpc.get_sol_balance(str(self.exec.payer))
+                bal, info = await asyncio.gather(
+                    rpc.get_sol_balance(str(self.exec.payer)),
+                    self.exec.rpc("getAccountInfo", [ln.curve, {"encoding": "base64", "commitment": "processed"}]))
+                creator, mayhem = curve_state(base64.b64decode(info["value"]["data"][0]))
             except Exception as exc:  # noqa: BLE001
-                logger.warning("balance check failed, no buy: %s", type(exc).__name__)
+                # fail closed: without the curve's own creator the buy would only burn the fee
+                logger.warning("balance/curve check failed, no buy: %s", type(exc).__name__)
                 return
+            if mayhem and not CONFIG.fc_mayhem:
+                return
+            if str(creator) != ln.creator:
+                logger.info("fastclimb: %s curve creator differs from the create event, using the curve's", ln.symbol)
             if bal < size + int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL) + CONFIG.fc_jito_tip_lamports:
                 db.log_event("kill", f"Sniper-koop ${ln.symbol}: te weinig SOL", ln.mint, ln.symbol)
                 return
-            mint, creator = Pubkey.from_string(ln.mint), Pubkey.from_string(ln.creator)
+            mint = Pubkey.from_string(ln.mint)
             est = curve_tokens_out(ln.vsol, ln.vtoken, size)
             min_tokens = int(est * (1 - CONFIG.fc_buy_slippage_pct / 100))
             if est <= 0 or self.exec.blockhash is None:
                 return
             ixs = [create_ata_instruction(self.exec.payer, self.exec.payer, mint, ln.token_program),
                    buy_instruction(self.exec.payer, mint, creator, ln.token_program,
-                                   self.exec.fee_recipient_for(ln.mayhem), size,
+                                   self.exec.fee_recipient_for(mayhem), size,
                                    min_tokens, buyback=self.exec.buyback)]
             try:
                 unsigned = build_unsigned(self.exec.payer, ixs, self.exec.blockhash, CONFIG.fc_priority_microlamports,
@@ -757,12 +774,12 @@ class FastClimbSniperEngine:
             entry_price = (size / tokens) if tokens else (ln.vsol / max(ln.vtoken, 1))
             now = time.monotonic()
             last3 = sum(s for t, s in ln.buys if detected_at - t <= 3.0) / 3.0
-            pos = Position(mint=ln.mint, symbol=ln.symbol, creator=ln.creator, token_program=ln.token_program,
+            pos = Position(mint=ln.mint, symbol=ln.symbol, creator=str(creator), token_program=ln.token_program,
                            entry_price=entry_price, entry_sol=size / LAMPORTS_PER_SOL, tokens=tokens,
                            remaining=tokens, peak_price=entry_price, last_price=entry_price, opened_at=time.time(),
                            last_buy_t=now, slot0_buyers=len(ln.slot0_buyers), entry_velocity=last3, vsol=ln.vsol, vtoken=ln.vtoken,
                            detect_ms=(built - detected_at) * 1000, build_ms=(built - detected_at) * 1000,
-                           send_ms=(sent - built) * 1000, spent_lamports=spent, mayhem=ln.mayhem)
+                           send_ms=(sent - built) * 1000, spent_lamports=spent, mayhem=mayhem)
             self.positions[ln.mint] = pos
             self.lat_build.append(pos.build_ms)
             self.lat_send.append(pos.send_ms)
@@ -955,8 +972,8 @@ class FastClimbSniperEngine:
                 mint = Pubkey.from_string(row["mint"])
                 info = await self.exec.rpc("getAccountInfo", [str(bonding_curve_pda(mint)), {"encoding": "base64"}])
                 raw = base64.b64decode(info["value"]["data"][0])
-                creator = str(Pubkey.from_bytes(raw[49:81]))
-                mayhem = len(raw) > 81 and raw[81] == 1   # BondingCurve.is_mayhem_mode
+                curve_creator, mayhem = curve_state(raw)   # BondingCurve.creator, is_mayhem_mode
+                creator = str(curve_creator)
                 minfo = await self.exec.rpc("getAccountInfo", [row["mint"], {"encoding": "base64"}])
                 program = Pubkey.from_string(minfo["value"]["owner"])
                 bal = await self.exec.token_balance(mint, program) or 0
