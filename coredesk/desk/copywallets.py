@@ -49,6 +49,13 @@ ADD_IN = [
 ]
 
 
+# Removal agreed with the user on 10 Dec 2026 ("Ja doe"): 7zij... trades over
+# 1000 times a month at a 39% hit rate, most likely a bot itself; copying it
+# arrives too late. Removed once; the marker keeps a re-added wallet in place.
+DROP_ID = "drop-2026-12-10"
+DROP_OUT = {"7zijPkZvv9Lh3y63AjcuHEoKXFG4tzVVK182kE9s2gt9"}
+
+
 def _parse(text: str) -> list[dict]:
     """'address  # label' per line; '#' lines are comments."""
     out, seen, above = [], set(), ""
@@ -98,7 +105,7 @@ def _write(items: list[dict], applied: list[str] | None = None) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     if applied is None:
         old = p.read_text() if p.exists() else ""
-        applied = [i for i in (SWAP_ID, ADD_ID) if f"applied: {i}" in old] or [SWAP_ID]
+        applied = [i for i in (SWAP_ID, ADD_ID, DROP_ID) if f"applied: {i}" in old] or [SWAP_ID]
     lines = ["# Wallets COPY follows, edited from the dashboard. One address per line, '# label' optional."]
     lines += [f"# applied: {i}" for i in applied]
     lines += [f"{e['address']}  # {e['label']}" if e["label"] else e["address"] for e in items]
@@ -119,7 +126,7 @@ def apply_swap() -> bool:
         items = [e for e in _parse(text) if e["address"] not in SWAP_OUT]
         have = {e["address"] for e in items}
         items += [{"address": a, "label": label} for a, label in SWAP_IN if a not in have]
-        done = [SWAP_ID] + ([ADD_ID] if f"applied: {ADD_ID}" in text else [])
+        done = [SWAP_ID] + [i for i in (ADD_ID, DROP_ID) if f"applied: {i}" in text]
         _write(items[:MAX_WALLETS], done)
     return True
 
@@ -137,8 +144,23 @@ def apply_additions() -> int:
         done = [SWAP_ID, ADD_ID]  # the shipped file already reflects the swap
         if p.exists() and f"applied: {SWAP_ID}" not in text:
             done = [ADD_ID]
+        done += [DROP_ID] if f"applied: {DROP_ID}" in text else []
         _write((items + new)[:MAX_WALLETS], done)
     return len(new)
+
+
+def apply_drops() -> int:
+    """Removes DROP_OUT once from the list in use; returns how many were removed."""
+    p = Path(CONFIG.copy_wallets_user_path)
+    with _lock:
+        text = p.read_text() if p.exists() else ""
+        if f"applied: {DROP_ID}" in text:
+            return 0
+        items = entries()
+        kept = [e for e in items if e["address"] not in DROP_OUT]
+        done = [i for i in (SWAP_ID, ADD_ID) if f"applied: {i}" in text] if p.exists() else [SWAP_ID, ADD_ID]
+        _write(kept, done + [DROP_ID])
+    return len(items) - len(kept)
 
 
 def add(address: str, label: str = "") -> str | None:

@@ -112,3 +112,20 @@ def test_nansen_additions_once_and_keep_old(tmp_path, monkeypatch):
     assert copywallets.ADD_IN[0][0] not in copywallets.addresses()
     for a, _ in copywallets.ADD_IN:
         assert copywallets.valid_address(a)
+
+
+def test_drop_bot_like_wallet_once(tmp_path, monkeypatch):
+    import dataclasses
+    from desk import copywallets
+    user = tmp_path / "user.txt"
+    monkeypatch.setattr(copywallets, "CONFIG", dataclasses.replace(copywallets.CONFIG, copy_wallets_user_path=str(user)))
+    old = "8ZN71XTdVo8yRovnGLmNgW3Tgniw6A4J3JGLvPD686FP"
+    bot = next(iter(copywallets.DROP_OUT))
+    user.write_text(f"# applied: {copywallets.SWAP_ID}\n# applied: {copywallets.ADD_ID}\n{old}  # mine\n{bot}  # nansen\n")
+    assert copywallets.apply_drops() == 1
+    assert copywallets.addresses() == [old]
+    text = user.read_text()
+    assert all(f"applied: {i}" in text for i in (copywallets.SWAP_ID, copywallets.ADD_ID, copywallets.DROP_ID))
+    assert copywallets.apply_additions() == 0 and copywallets.apply_swap() is False   # nothing comes back
+    assert copywallets.add(bot) is None                  # the user may add it back by hand
+    assert copywallets.apply_drops() == 0 and bot in copywallets.addresses()
