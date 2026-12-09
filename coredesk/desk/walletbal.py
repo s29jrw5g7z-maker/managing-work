@@ -58,6 +58,9 @@ async def tokens_value_sol(address: str) -> tuple[float, int]:
     if not held:
         return 0.0, 0
     sol_usd = solprice.usd()
+    if not sol_usd:  # right after a restart the price loop may not have run yet
+        await solprice.refresh()
+        sol_usd = solprice.usd()
     if not sol_usd:
         raise RuntimeError("no SOL price")
     pairs = await dexscreener.get_pairs_for_mints(sorted({a["mint"] for a in held}), max_age=30.0)
