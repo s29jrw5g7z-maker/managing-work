@@ -308,7 +308,7 @@ def build_state() -> dict:
                  | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("net_pnl_sol"),
                     "worst": (r["worst"] or {}).get("symbol"), "worst_sol": (r["worst"] or {}).get("net_pnl_sol")},
         "rules": {"size_pct": CONFIG.position_size_pct, "stop": CONFIG.stop_loss_pct,
-                  "trail_after": CONFIG.trailing_trigger_pct, "trail": risk.TRAIL_TIERS[-1][1],
+                  "trail_after": risk.ARM_PCT, "trail": risk.TRAIL_TIERS[-1][1],
                   "max_open": CONFIG.max_open_positions, "max_hour": CONFIG.max_trades_per_hour,
                   "daily": CONFIG.daily_loss_limit_pct},
     }

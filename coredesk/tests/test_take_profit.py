@@ -28,22 +28,22 @@ def _cycle(monkeypatch, price, fractions):
     return asyncio.run(risk.check_all())
 
 
-def test_half_is_sold_at_plus_30_and_the_rest_runs(monkeypatch):
+def test_half_is_sold_at_plus_150_and_the_rest_runs(monkeypatch):
     _open()
     sold = []
-    acts = _cycle(monkeypatch, 1.35, sold)
+    acts = _cycle(monkeypatch, 2.55, sold)
     assert [a["reason"] for a in acts] == ["take_profit"] and sold == [("take_profit", 0.5)]
     pos = db.open_positions()[0]
     assert pos["size_sol"] == 0.05 and pos["tp1_done"] == 1 and abs(pos["entry_costs_sol"] - 0.002) < 1e-9
-    assert _cycle(monkeypatch, 1.45, sold) == []           # no second take-profit: the rest runs
-    acts = _cycle(monkeypatch, 1.25, sold)                  # 10% under the +45% peak, above the +20% floor... 
+    assert _cycle(monkeypatch, 3.00, sold) == []           # no second take-profit: the rest runs
+    acts = _cycle(monkeypatch, 2.35, sold)                  # 20% under the +200% peak
     assert [a["reason"] for a in acts] == ["trailing_stop"] and sold[-1] == ("trailing_stop", 1.0)
     with db.connect() as conn:
         rows = conn.execute("SELECT reason, size_sol FROM exits WHERE mint=? ORDER BY ts", (MINT,)).fetchall()
     assert [(r[0], round(r[1], 3)) for r in rows] == [("take_profit", 0.05), ("trailing_stop", 0.05)]
 
 
-def test_below_plus_30_nothing_is_taken(monkeypatch):
+def test_below_plus_150_nothing_is_taken(monkeypatch):
     _open()
     sold = []
-    assert _cycle(monkeypatch, 1.25, sold) == [] and sold == []
+    assert _cycle(monkeypatch, 2.25, sold) == [] and sold == []

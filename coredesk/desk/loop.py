@@ -277,6 +277,9 @@ async def run_forever() -> None:
     if copywallets.apply_swap():
         db.log_event("info", f"COPY: {len(copywallets.SWAP_OUT)} overspoelde wallets vervangen door "
                              f"{len(copywallets.SWAP_IN)} actieve")
+    added = copywallets.apply_additions()
+    if added:
+        db.log_event("info", f"COPY: {added} Nansen-wallets toegevoegd")
     mode = "LIVE" if CONFIG.live_trading else "papier"
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)

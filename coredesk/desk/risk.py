@@ -22,8 +22,13 @@ REASON_NL = {"stop_loss": "stop -6%", "trailing_stop": "trailing stop", "manual_
 # coin at a big gain and letting the rest trail. The user: "Gebruik deze winst
 # hoe je dat hebt gedaan". The desk does the same: at +30% half is sold at once,
 # the other half keeps the normal trail (10% under the peak, never below +20%).
-TP1_PCT = 30.0
+# 2026-12-09 08:55, user: "stap pas uit bij 150 procent winst ofzo ergens in die
+# range niet met 2 euro winst". So no small-profit exits any more: half is sold
+# at +150%, the trail only arms once a coin has doubled (+100% peak). Below that
+# only the -6% stop sells.
+TP1_PCT = 150.0
 TP1_SELL_FRACTION = 0.5
+ARM_PCT = 100.0
 
 
 def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
@@ -46,7 +51,7 @@ def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
 
 def exit_reason(entry: float, peak: float, price: float, armed: bool) -> tuple[str | None, bool]:
     pnl = (price - entry) / entry * 100 if entry else 0.0
-    if not armed and pnl >= CONFIG.trailing_trigger_pct:
+    if not armed and pnl >= ARM_PCT:
         armed = True
     if pnl <= CONFIG.stop_loss_pct:
         return "stop_loss", armed
@@ -62,7 +67,9 @@ def exit_reason(entry: float, peak: float, price: float, armed: bool) -> tuple[s
 # 2026-12-09 morning, user: "Veel dikke winsten niet zo snel eruit": winners
 # left at +7% to +14% because a 6% trail sold on the first normal dip. From a
 # +12% peak the trail is now 10% (never below +4%, so a winner stays a winner).
-TRAIL_TIERS = ((60.0, 15.0, 40.0), (30.0, 10.0, 20.0), (12.0, 10.0, 4.0))
+# From 08:55 on 2026-12-09 (see TP1_PCT): a +100% peak trails 25% (never below +50%),
+# a +150% peak 20% (never below +100%).
+TRAIL_TIERS = ((150.0, 20.0, 100.0), (100.0, 25.0, 50.0))
 
 
 def trailing_stop_price(entry: float, peak: float) -> float:

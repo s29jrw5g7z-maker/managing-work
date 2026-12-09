@@ -94,3 +94,21 @@ def test_swap_leaves_the_shipped_list_alone_when_there_is_no_dashboard_list():
     _fresh()
     assert not copywallets.apply_swap()
     assert not Path(CONFIG.copy_wallets_user_path).exists()
+
+
+def test_nansen_additions_once_and_keep_old(tmp_path, monkeypatch):
+    import dataclasses
+    from desk import copywallets
+    user = tmp_path / "user.txt"
+    monkeypatch.setattr(copywallets, "CONFIG", dataclasses.replace(copywallets.CONFIG, copy_wallets_user_path=str(user)))
+    old = "8ZN71XTdVo8yRovnGLmNgW3Tgniw6A4J3JGLvPD686FP"
+    user.write_text(f"# applied: {copywallets.SWAP_ID}\n{old}  # mine\n")
+    assert copywallets.apply_additions() == 5
+    got = copywallets.addresses()
+    assert got[0] == old and got[1:] == [a for a, _ in copywallets.ADD_IN]
+    assert not copywallets.apply_swap()                 # swap marker kept
+    copywallets.remove(copywallets.ADD_IN[0][0])
+    assert copywallets.apply_additions() == 0           # removed one stays removed
+    assert copywallets.ADD_IN[0][0] not in copywallets.addresses()
+    for a, _ in copywallets.ADD_IN:
+        assert copywallets.valid_address(a)
