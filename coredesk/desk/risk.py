@@ -90,6 +90,7 @@ async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float)
             logger.info("exit %s: price said %+.1f%%, wallet got %+.1f%%", pos["symbol"], price_pnl, pnl_pct)
     action = record_exit(pos, reason, price, pnl_pct)
     db.close_position(pos["mint"])
+    _amounts.pop(pos["mint"], None)
     return action
 
 
@@ -127,6 +128,33 @@ async def _fetch_prices(mints: list[str]) -> tuple[list | None, dict | None]:
     return tuple(await asyncio.gather(dex(), jupiter_prices()))
 
 
+_amounts: dict[str, int] = {}   # mint -> token amount held (fixed while the position is open)
+QUOTE_BELOW_PCT = 3.0           # quote positions the screen shows under +3%: a lagging feed hides a drop
+
+
+async def _quote_pnl(pos) -> float | None:
+    """The real result if we sold now: a Jupiter quote for the tokens we hold,
+    against the SOL we paid. DexScreener and the price API lag a falling coin by
+    seconds; the quote does not. None when anything fails (the screen price
+    still applies, so a failure never blocks a stop)."""
+    from . import rpc, wallet
+    size = pos["size_sol"] or 0.0
+    if size <= 0:
+        return None
+    try:
+        amount = _amounts.get(pos["mint"])
+        if not amount:
+            amount = await rpc.get_token_balance_raw(wallet.public_key(), pos["mint"])
+            if amount <= 0:
+                return None
+            _amounts[pos["mint"]] = amount
+        out = int((await jupiter.get_quote(pos["mint"], jupiter.SOL_MINT, amount)).get("outAmount") or 0)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("risk: sell quote for %s failed: %s", pos["mint"], type(exc).__name__)
+        return None
+    return (out / 1e9 / size - 1) * 100 if out else None
+
+
 async def check_all() -> list[dict]:
     positions = [p for p in db.open_positions() if p["mode"] != "pump"]  # sniper positions are managed by fastclimb
     if not positions:
@@ -137,14 +165,27 @@ async def check_all() -> list[dict]:
         logger.warning("risk: price fetch failed, holding this cycle")
         return []
     actions = []
+    priced = []
     for pos in positions:
         price = exit_price(dexscreener.best_pair_for_mint(pairs or [], pos["mint"]), (jup or {}).get(pos["mint"]))
         if price is None:
             logger.warning("risk: no price for %s this cycle", pos["mint"])
             continue
+        priced.append((pos, price))
+    # One sell quote per cycle (Jupiter allows about one call a second, shared
+    # with the guard): the weakest position the screen still shows under +3%.
+    weak = [(p, pr) for p, pr in priced if p["entry_price_usd"] and (pr / p["entry_price_usd"] - 1) * 100 < QUOTE_BELOW_PCT]
+    target = min(weak, key=lambda t: t[1] / t[0]["entry_price_usd"])[0]["mint"] if weak and CONFIG.live_trading else None
+    for pos, price in priced:
         entry = pos["entry_price_usd"] or price
         peak = max(pos["peak_price_usd"] or entry, price)
         reason, armed = exit_reason(entry, peak, price, bool(pos["trailing_armed"]))
+        if not reason and pos["mint"] == target:
+            real = await _quote_pnl(pos)
+            if real is not None and real <= CONFIG.stop_loss_pct:
+                logger.info("risk: %s screen %+.1f%% but a sell now gives %+.1f%%: stop",
+                            pos["symbol"], (price / entry - 1) * 100, real)
+                reason = "stop_loss"
         if not reason and copywatch.copied_sellers(pos["mint"], pos["entry_ts"] or 0):
             reason = "copy_exit"  # the wallet we copied is out: so are we ("same exit")
         db.update_position(pos["mint"], peak, price, armed)
