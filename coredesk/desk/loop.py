@@ -246,8 +246,10 @@ async def risk_loop() -> None:
                 alerts.notify("STOP: de helft van de inzet is verloren. De bot staat uit en verkoopt alles.",
                               key="total-loss", every_seconds=3600)
             if flatten_requested():
-                closed, left = await risk.flatten_all()
-                if left == 0:  # keep the flag while anything is still open, so it retries
+                closed, _ = await risk.flatten_all()
+                # flatten_all reports only desk/copy; the sniper consumes the same flag.
+                left = len(db.open_positions())
+                if left == 0:
                     Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)
                 text = f"FLATTEN: {len(closed)} verkocht" + (f", {left} nog open" if left else "")
                 db.log_event("kill", text)
@@ -286,7 +288,7 @@ async def migration_loop(queue: asyncio.Queue) -> None:
         await queue.put(event)
 
 
-async def run_forever() -> None:
+async def run_forever(*, allow_startup_pause_clear: bool = True) -> None:
     db.init_db()
     if copywallets.apply_swap():
         db.log_event("info", f"COPY: {len(copywallets.SWAP_OUT)} overspoelde wallets vervangen door "
@@ -299,7 +301,7 @@ async def run_forever() -> None:
                 sum(a in have for a, _ in copywallets.ADD_IN), len(copywallets.ADD_IN))
     mode = "LIVE" if CONFIG.live_trading else "papier"
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
-    if clear_old_pause():
+    if allow_startup_pause_clear and clear_old_pause():
         logger.info("old pause flag removed (CLEAR_PAUSE_BEFORE)")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()

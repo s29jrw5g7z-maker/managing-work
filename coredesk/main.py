@@ -31,6 +31,37 @@ async def scan_once() -> None:
         print(line)
 
 
+async def _run_when_ready() -> None:
+    from desk import loop
+
+    waiting = False
+    if CONFIG.live_trading:
+        from desk import rpc, wallet
+        from desk.guard import LAMPORTS_PER_SOL, position_size_lamports
+
+        pub = wallet.public_key()
+        reserve = CONFIG.live_sol_reserve
+        need = position_size_lamports() / LAMPORTS_PER_SOL + reserve
+        while True:
+            try:
+                balance = await rpc.get_sol_balance(pub) / LAMPORTS_PER_SOL
+            except Exception:
+                balance = None  # fail closed; never surface credentials or URLs
+            if balance is not None and balance >= reserve:
+                if waiting:
+                    logging.info("LIVE: fee reserve beschikbaar. Start de normale controles.")
+                if balance < need:
+                    logging.info("LIVE: saldo onder positie + reserve. Geen koop zonder voldoende saldo.")
+                break
+            if not waiting:
+                logging.warning("LIVE: wacht op bevestigd saldo voor de fee-reserve; geen orders.")
+                waiting = True
+            await asyncio.sleep(5)
+
+    # Persistent pause/flatten flags and all buy gates remain authoritative.
+    await loop.run_forever(allow_startup_pause_clear=not waiting)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # httpx logs every request URL at INFO; a Helius URL carries the API key, so keep those out of the logs.
@@ -61,26 +92,6 @@ def main() -> None:
                                      "als je echt live wilt. Gestopt.") from None
                 if answer.strip().lower() != "yes":
                     raise SystemExit("gestopt")
-            from desk import rpc, wallet
-            from desk.guard import LAMPORTS_PER_SOL, position_size_lamports
-            pub = wallet.public_key()
-            try:
-                bal = asyncio.run(rpc.get_sol_balance(pub)) / LAMPORTS_PER_SOL
-            except Exception as exc:  # noqa: BLE001  no balance, no live start
-                # The message (e.g. "RPC getBalance: HTTP 401") never carries the
-                # URL -- RPCError strips it -- so it is safe to surface here.
-                raise SystemExit(f"LIVE: saldo van de burner niet op te halen ({exc}). Gestopt.") from None
-            need = position_size_lamports() / LAMPORTS_PER_SOL + CONFIG.live_sol_reserve
-            print(f"LIVE: burner {pub} heeft {bal:.4f} SOL; per trade {need - CONFIG.live_sol_reserve:.4f} SOL "
-                  f"+ {CONFIG.live_sol_reserve} SOL reserve")
-            # Open positions need the bot running to be stopped out, so a wallet that can pay the
-            # sell fees starts; each buy checks its own size + reserve again (executor.buy).
-            if bal < CONFIG.live_sol_reserve:
-                raise SystemExit(f"LIVE: te weinig SOL op {pub} ({bal:.4f}, nodig minstens "
-                                 f"{CONFIG.live_sol_reserve} voor de fees). Gestopt.")
-            if bal < need:
-                print(f"LIVE: {bal:.4f} SOL is minder dan een trade ({need:.4f}); de bot bewaakt de open "
-                      f"posities en koopt pas weer als er genoeg SOL vrij is.")
         if a.dashboard:
             import threading
 
@@ -89,9 +100,7 @@ def main() -> None:
             if dashboard.bind_problem():
                 raise SystemExit(dashboard.bind_problem())
             threading.Thread(target=dashboard.serve, daemon=True).start()
-        from desk import loop
-
-        asyncio.run(loop.run_forever())
+        asyncio.run(_run_when_ready())
     elif a.command == "dashboard":
         from desk import dashboard
 
