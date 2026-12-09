@@ -618,8 +618,10 @@ function money(v, cur){ return (v<0?"-":"+")+cur+Math.abs(v).toFixed(2).replace(
 function renderBurner(h, now, px, cur){
   const box=$("bw-list"); clear(box);
   if(!h.enabled){ box.appendChild(el("div","empty","Alleen in live modus")); $("bw-sub").textContent=""; return; }
-  const net=Number(h.net_24h||0);
-  $("bw-sub").textContent=`24u: ${sol(net)} SOL`+(px?` (${money(net*px,cur)})`:"")+` · ${h.n_24h||0} tx`;
+  // Trades only: a deposit is not profit (on 2026-12-09 a 0.2 SOL deposit made a losing day look +0.09).
+  const net=Number(h.trades_24h!=null?h.trades_24h:h.net_24h||0), dep=Number(h.net_24h||0)-net;
+  $("bw-sub").textContent=`24u trades: ${sol(net)} SOL`+(px?` (${money(net*px,cur)})`:"")
+    +(Math.abs(dep)>=0.0005?` · ${dep>0?"gestort":"opgenomen"} ${Math.abs(dep).toFixed(4)} SOL`:"")+` · ${h.n_24h||0} tx`;
   if(!(h.txs||[]).length){ box.appendChild(el("div","empty",h.error?"Chain even niet bereikbaar, volgende minuut opnieuw":"Nog geen transacties gelezen")); return; }
   const lab={buy:"gekocht",sell:"verkocht",refund:"rent terug",in:"SOL binnen",out:"SOL uit",failed:"mislukt (alleen fee)",other:"overig"};
   h.txs.forEach(t=>{ const name=t.symbol?sym(t.symbol):(t.mint?t.mint.slice(0,4)+"…"+t.mint.slice(-4):"SOL");
