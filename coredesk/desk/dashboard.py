@@ -422,6 +422,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, json.dumps(build_state(), default=str).encode(), "application/json")
             except Exception as exc:  # noqa: BLE001
                 self._send(500, json.dumps({"error": type(exc).__name__}).encode(), "application/json")
+        elif path == "/api/fastclimb":
+            from . import fastclimb
+            self._send(200, json.dumps(fastclimb.current_report() or {"status": "OFF"}, default=str).encode(),
+                       "application/json")
         else:
             self._send(404, b"not found", "text/plain")
 

@@ -832,10 +832,17 @@ class FastClimbSniperEngine:
         await self._fire("sell", pos.mint, pos.symbol, reason, net_sol)
 
     async def _monitor_loop(self) -> None:
-        """Stagnation, flatten and sweep, once a second."""
+        """Stagnation, flatten and sweep, once a second; a one-line summary every 5 minutes."""
+        last_report = time.monotonic()
         while True:
             await asyncio.sleep(1.0)
             now = time.monotonic()
+            if now - last_report >= 300:
+                last_report = now
+                m = self.momentum
+                logger.info("fastclimb: seen=%d passed=%d open=%d closed=%d rejects=%s", m.launches_seen, m.passed,
+                            len(self.positions), len(self.closed),
+                            {k: v for k, v in m.rejections.items() if v})
             for verdict in self.momentum.sweep(now):
                 await self._fire("reject", verdict[1].mint, verdict[1].symbol, verdict[2])
             if self.status == "PAUSED_DAILY_LOSS" and not (self.gate() or "").count("daglimiet"):
