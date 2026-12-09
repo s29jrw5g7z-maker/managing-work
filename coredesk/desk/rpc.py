@@ -28,6 +28,14 @@ class RPCError(RuntimeError):
 RATE_LIMIT_WAITS = (0.4, 1.2)  # a 429 was not processed, so asking again is safe
 
 
+def _rate_limited_body(resp: httpx.Response) -> bool:
+    try:
+        err = (resp.json() or {}).get("error") or {}
+    except ValueError:
+        return False
+    return isinstance(err, dict) and (err.get("code") == -32429 or "rate limit" in str(err.get("message", "")).lower())
+
+
 async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
     for wait in (*RATE_LIMIT_WAITS, None):
         try:
@@ -38,6 +46,9 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
             )
         except httpx.HTTPError as exc:
             raise RPCError(f"RPC {method}: {type(exc).__name__}") from None
+        if wait is not None and resp.status_code == 200 and _rate_limited_body(resp):
+            await asyncio.sleep(wait)  # some providers answer a rate limit as HTTP 200 with error -32429
+            continue
         if resp.status_code != 429 or wait is None:
             break
         await asyncio.sleep(wait)
@@ -204,6 +215,25 @@ async def send_transaction(signed_tx_b64: str) -> str:
     async with httpx.AsyncClient() as client:
         return await _rpc(client, "sendTransaction",
                           [signed_tx_b64, {"encoding": "base64", "preflightCommitment": "confirmed"}])
+
+
+async def sol_change(signature: str, owner: str, tries: int = 3) -> int | None:
+    """Lamports `owner` gained (+) or paid (-) in one confirmed transaction,
+    fees included; None when the transaction cannot be read yet."""
+    async with httpx.AsyncClient() as client:
+        for attempt in range(tries):
+            tx = await _rpc(client, "getTransaction",
+                            [signature, {"maxSupportedTransactionVersion": 0, "commitment": "confirmed",
+                                         "encoding": "json"}])
+            if tx and tx.get("meta"):
+                keys = tx["transaction"]["message"]["accountKeys"]
+                if owner not in keys:
+                    return None
+                i = keys.index(owner)
+                return int(tx["meta"]["postBalances"][i]) - int(tx["meta"]["preBalances"][i])
+            if attempt < tries - 1:
+                await asyncio.sleep(1.5)
+    return None
 
 
 def decode_base64_tx(tx_b64: str) -> bytes:

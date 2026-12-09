@@ -140,7 +140,8 @@ async def copy(c: Candidate) -> dict:
             else:
                 airdropped += 1
         except Exception as exc:  # noqa: BLE001  can't verify: not counted
-            logger.info("COPY: buy check failed: %s", type(exc).__name__)
+            # the RPC's own error text (code and message, never the URL) says why
+            logger.info("COPY: buy check failed: %s %s", type(exc).__name__, str(exc)[:160])
             airdropped += 1
     extra = f", {airdropped} niet zelf gekocht (genegeerd)" if airdropped else ""
     if bought:

@@ -77,3 +77,19 @@ def test_rpc_still_fails_closed_when_429_persists(monkeypatch):
         assert "429" in str(exc) and "http" not in str(exc).lower().replace("http 429", "")
     else:
         raise AssertionError("expected RPCError")
+
+
+def test_rpc_retries_a_rate_limit_sent_as_http_200(monkeypatch):
+    calls = []
+
+    class Client:
+        async def post(self, url, json, timeout):
+            calls.append(1)
+            body = {"jsonrpc": "2.0", "error": {"code": -32429, "message": "rate limited"}} if len(calls) == 1 \
+                else {"jsonrpc": "2.0", "result": 42}
+            return httpx.Response(200, json=body, request=httpx.Request("POST", "http://x"))
+
+    async def no_wait(s):
+        return None
+    monkeypatch.setattr(rpc.asyncio, "sleep", no_wait)
+    assert asyncio.run(rpc._rpc(Client(), "getSlot", [])) == 42 and len(calls) == 2

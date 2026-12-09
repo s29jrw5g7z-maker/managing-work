@@ -77,6 +77,26 @@ async def _live_buy(c: Candidate, size_lamports: int, size_sol: float, taker: st
     raise ExecutionRejected(f"live execute returned status={status}")
 
 
+async def _sol_received(result: dict, taker: str) -> float | None:
+    """SOL that really came back from a live sell. On 2026-12-09 DUGE was logged
+    at +13.8% from DexScreener's price while the wallet got 0.0896 SOL for a
+    0.1 SOL buy. Jupiter's outputAmountResult first, else the wallet's balance
+    change in the transaction. Best effort: None when neither can be read."""
+    from . import rpc
+
+    try:
+        out = int(result.get("outputAmountResult") or 0)
+        if out > 0:
+            return out / LAMPORTS_PER_SOL
+        if result.get("signature"):
+            change = await rpc.sol_change(result["signature"], taker)
+            if change is not None and change > 0:
+                return change / LAMPORTS_PER_SOL
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 EXIT_RETRY_SLIPPAGE_BPS = 1500  # second try of an exit: up to 15% slippage
 
 
@@ -117,7 +137,8 @@ async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str)
         db.log_order(mint, "sell", "live", size_sol, price_usd, slippage, result.get("signature"),
                      result.get("status", "unknown"), {**result, "reason": reason})
         if result.get("status") in ("Success", "filled"):
-            break
+            return {"status": result["status"], "price_usd": price_usd, "tx_sig": result.get("signature"),
+                    "sol_out": await _sol_received(result, taker)}
         amount = await rpc.get_token_balance_raw(taker, mint)  # a failed swap leaves the tokens; re-read anyway
         if amount <= 0:
             break

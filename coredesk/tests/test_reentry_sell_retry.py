@@ -41,6 +41,36 @@ def test_failed_exit_retries_at_once_with_wider_slippage(monkeypatch):
     monkeypatch.setattr(jupiter, "decode_unsigned_tx", lambda o: o)
     monkeypatch.setattr(jupiter, "encode_signed_tx", lambda t: "signed")
     monkeypatch.setattr(jupiter, "execute_signed", execute)
+    monkeypatch.setattr(executor, "_sol_received", lambda r, t: asyncio.sleep(0, 0.095))
     res = asyncio.run(executor.sell("M", 0.1, 1.0, "stop_loss"))
     assert res["status"] == "Success" and res["tx_sig"] == "sig2"
     assert asked == [300, executor.EXIT_RETRY_SLIPPAGE_BPS]
+
+
+def test_live_exit_records_what_the_wallet_really_got(monkeypatch):
+    from desk import risk
+    db.init_db()
+    db.open_position("DugeMint", "DUGE", 1.0, 0.1, mode="live")
+    pos = [p for p in db.open_positions() if p["mint"] == "DugeMint"][0]
+
+    async def sold(mint, size, price, reason):
+        return {"status": "Success", "price_usd": price, "sol_out": 0.0896}
+    monkeypatch.setattr(risk.executor, "sell", sold)
+    action = asyncio.run(risk._sell_and_close(pos, "trailing_stop", 1.138, 13.8))
+    assert round(action["pnl_pct"], 1) == -10.4  # not the +13.8% DexScreener showed
+    with db.connect() as conn:
+        assert round(conn.execute("SELECT pnl_pct FROM exits WHERE mint='DugeMint'").fetchone()[0], 1) == -10.4
+
+
+def test_sol_received_prefers_jupiter_then_the_chain(monkeypatch):
+    assert asyncio.run(executor._sol_received({"outputAmountResult": "89600000"}, "Me")) == 0.0896
+
+    async def change(sig, owner):
+        return 107_000_000
+    monkeypatch.setattr(rpc, "sol_change", change)
+    assert asyncio.run(executor._sol_received({"signature": "s"}, "Me")) == 0.107
+
+    async def boom(sig, owner):
+        raise RuntimeError("rpc down")
+    monkeypatch.setattr(rpc, "sol_change", boom)
+    assert asyncio.run(executor._sol_received({"signature": "s"}, "Me")) is None

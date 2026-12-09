@@ -78,6 +78,11 @@ async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float)
         alerts.notify(f"LET OP: verkoop ${pos['symbol']} mislukt ({res.get('status')}). De bot probeert het opnieuw.",
                       key=f"sellfail:{pos['mint']}", every_seconds=1800)
         return None
+    size = pos["size_sol"] or 0.0
+    if res.get("sol_out") and size > 0:  # a live sell: the wallet's real result beats the screen price
+        price_pnl, pnl_pct = pnl_pct, (res["sol_out"] / size - 1) * 100
+        if abs(pnl_pct - price_pnl) >= 3:
+            logger.info("exit %s: price said %+.1f%%, wallet got %+.1f%%", pos["symbol"], price_pnl, pnl_pct)
     action = record_exit(pos, reason, price, pnl_pct)
     db.close_position(pos["mint"])
     return action
