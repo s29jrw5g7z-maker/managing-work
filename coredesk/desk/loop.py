@@ -29,8 +29,16 @@ def paused() -> bool:
     return Path(CONFIG.pause_flag_path).exists()
 
 
+def total_loss_hit() -> bool:
+    """Half of the stack (TOTAL_LOSS_LIMIT_PCT) lost over all closed trades: the desk switches itself off."""
+    limit = CONFIG.total_loss_limit_pct / 100 * CONFIG.stack_size_sol
+    return limit > 0 and db.net_pnl_total_sol() <= -limit
+
+
 def kill_switch() -> str | None:
     """Reason no new buy may happen right now, or None."""
+    if total_loss_hit():
+        return f"totaalverlies -{CONFIG.total_loss_limit_pct:.0f}% van de inzet geraakt, bot staat uit"
     if paused():
         return "gepauzeerd vanaf het dashboard"
     if len(db.open_positions()) >= CONFIG.max_open_positions:
@@ -210,9 +218,19 @@ async def scout_loop(queue: asyncio.Queue) -> None:
         await asyncio.sleep(CONFIG.scout_poll_seconds)
 
 
+_tripped: list[int] = []
+
+
 async def risk_loop() -> None:
     while True:
         try:
+            if total_loss_hit() and not (paused() and flatten_requested()) and not _tripped:
+                _tripped.append(1)
+                Path(CONFIG.pause_flag_path).touch()
+                Path(CONFIG.flatten_flag_path).touch()
+                db.log_event("kill", f"Totaalverlies -{CONFIG.total_loss_limit_pct:.0f}% geraakt: bot gepauzeerd, alles wordt verkocht")
+                alerts.notify("STOP: de helft van de inzet is verloren. De bot staat uit en verkoopt alles.",
+                              key="total-loss", every_seconds=3600)
             if flatten_requested():
                 closed, left = await risk.flatten_all()
                 if left == 0:  # keep the flag while anything is still open, so it retries
