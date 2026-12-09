@@ -168,6 +168,10 @@ class Config:
     # enough only when those buyers put at least FC_VOLUME_SOL into the curve (twice FC_MIN_SOL).
     fc_volume_min_buyers: int = field(default_factory=lambda: _int("FC_VOLUME_MIN_BUYERS", 6))
     fc_volume_sol: float = field(default_factory=lambda: _float("FC_VOLUME_SOL", 5.0))
+    # 2026-12-09 23:20, user: after this many losing snipes in a row the sniper
+    # waits FC_LOSS_PAUSE_SECONDS from the last loss (0 = off).
+    fc_loss_streak: int = field(default_factory=lambda: _int("FC_LOSS_STREAK", 3))
+    fc_loss_pause_seconds: float = field(default_factory=lambda: _float("FC_LOSS_PAUSE_SECONDS", 3600.0))
     fc_min_sol: float = field(default_factory=lambda: _float("FC_MIN_SOL", 2.5))
     fc_max_sol: float = field(default_factory=lambda: _float("FC_MAX_SOL", 12.0))
     fc_min_ratio: float = field(default_factory=lambda: _float("FC_MIN_RATIO", 3.5))

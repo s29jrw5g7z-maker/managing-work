@@ -223,3 +223,20 @@ def test_snipe_pays_the_curves_creator_vault(monkeypatch):
 def test_snipe_without_curve_data_does_not_buy(monkeypatch):
     assert _snipe(monkeypatch, RuntimeError("429")) == []
     assert _snipe(monkeypatch, {"value": None}) == []
+
+
+def test_three_losing_snipes_in_a_row_pause_the_sniper_for_an_hour():
+    import time as _t
+    from desk import db, fastclimb
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM exits")
+    now = _t.time()
+    for i, pnl in enumerate((-35.0, -11.0, -39.0)):
+        db.log_exit(f"L{i}", "L", "hard_stop", 1.0, pnl, mode="pump", source="sniper")
+    assert fastclimb.loss_streak_pause(now) and "verliezers op rij" in fastclimb.loss_streak_pause(now)
+    assert fastclimb.loss_streak_pause(now + 3601) is None          # an hour after the last loss: snipe again
+    db.log_exit("W", "W", "take_profit", 1.0, 72.0, mode="pump", source="sniper")
+    assert fastclimb.loss_streak_pause(now) is None                 # a win breaks the streak
+    db.log_exit("B", "B", "stop_loss", 1.0, -6.0, source="bot")     # the desk's trades do not count
+    assert fastclimb.loss_streak_pause(now) is None

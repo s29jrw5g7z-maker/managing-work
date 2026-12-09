@@ -167,6 +167,31 @@ def decode_event(b64: str, create_v2_hint: bool = False) -> dict | None:
     return None
 
 
+def loss_streak_pause(now: float | None = None) -> str | None:
+    """After FC_LOSS_STREAK losing snipes in a row the sniper waits
+    FC_LOSS_PAUSE_SECONDS from the last of them. Read from the exits table, so
+    a restart does not reset it."""
+    n, wait = CONFIG.fc_loss_streak, CONFIG.fc_loss_pause_seconds
+    if n <= 0 or wait <= 0:
+        return None
+    now = time.time() if now is None else now
+    with db.connect() as conn:
+        rows = conn.execute("SELECT ts, pnl_pct FROM exits WHERE source='sniper' OR (source IS NULL AND mode='pump') "
+                            "ORDER BY ts DESC LIMIT ?", (n,)).fetchall()
+    if len(rows) < n or any((r[1] or 0) >= 0 for r in rows):
+        return None
+    until = rows[0][0] + wait
+    if now >= until:
+        return None
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        hhmm = datetime.fromtimestamp(until, ZoneInfo("Europe/Amsterdam")).strftime("%H:%M")
+    except Exception:  # noqa: BLE001  no tz data in the image: show UTC instead of failing the check
+        hhmm = time.strftime("%H:%M UTC", time.gmtime(until))
+    return f"{n} verliezers op rij: sniper wacht tot {hhmm}"
+
+
 def curve_state(raw: bytes) -> tuple[Pubkey, bool]:
     """BondingCurve account -> (creator, is_mayhem_mode). The program derives the creator vault
     from this creator, which can differ from the CreateEvent's creator (2026-12-09: a buy with the
@@ -708,6 +733,9 @@ class FastClimbSniperEngine:
             if "daglimiet" in blocked:
                 self.status = "PAUSED_DAILY_LOSS"
             return blocked
+        streak = loss_streak_pause()
+        if streak:
+            return streak
         if len(self.positions) >= CONFIG.fc_max_positions:
             return f"max {CONFIG.fc_max_positions} sniper-posities"
         if ln.mint in self.positions:
