@@ -163,10 +163,6 @@ class Config:
     fc_max_positions: int = field(default_factory=lambda: _int("FC_MAX_POSITIONS", 3))
     fc_hold_seconds: float = field(default_factory=lambda: _float("FC_HOLD_SECONDS", 12.0))
     fc_min_age_seconds: float = field(default_factory=lambda: _float("FC_MIN_AGE_SECONDS", 2.5))
-    # 2026-12-09, user: "Zorg dat de coin door alle 8 agents gaat": coins the filter rejects are
-    # still shown to all 8 agents (votes only, never a buy). Coins that failed only the first market
-    # step are sampled at most once per WATCH_EVERY_SECONDS to spare the Helius and RugCheck budget.
-    watch_every_seconds: float = field(default_factory=lambda: _float("WATCH_EVERY_SECONDS", 30.0))
     fc_min_buyers: int = field(default_factory=lambda: _int("FC_MIN_BUYERS", 8))
     # 2026-12-09, user: "doe maar wel optie 2 alleen bij genoeg volume": 6 or 7 buyers is
     # enough only when those buyers put at least FC_VOLUME_SOL into the curve (twice FC_MIN_SOL).

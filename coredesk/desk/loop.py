@@ -113,39 +113,6 @@ def _card(c: Candidate, steps: list[str], result: str, votes: list[dict] | None 
                  {"steps": steps, "votes": votes or [], "mcap": c.market_cap_usd, "age_s": c.age_seconds, **extra})
 
 
-# Rules of the first market step: thin or unknown markets, by far the most rejects.
-MARKET_RULES = {"price_unknown", "min_liquidity", "min_volume_h24", "min_trades_h24", "price_change_unknown"}
-_last_watch = [0.0]
-_watch_tasks: set = set()
-
-
-async def _watch(c: Candidate, steps: list[str], why: str) -> None:
-    """All 8 agents look at a coin the filter rejected. Votes and a card only: no core, no buy."""
-    try:
-        ev = await guard.watch_evidence(c)
-        votes = await agents.run_all(c, ev)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("watch %s failed: %s", c.symbol, type(exc).__name__)
-        return
-    db.log_votes(c.mint, c.symbol, votes)
-    yes = sum(1 for v in votes if v["vote"] == "yes")
-    no = [v["agent"] for v in votes if v["vote"] == "no"]
-    _card(c, steps + [f"Agents keken mee: {yes}/{len(votes)} ja" + (f", nee: {', '.join(no)}" if no else ""),
-                      "Geen koop: het filter wees deze coin af"], "watched", votes)
-
-
-def maybe_watch(c: Candidate, steps: list[str], why: str) -> None:
-    rule = (why or "").split(":")[0]
-    now = time.monotonic()
-    if rule in MARKET_RULES or rule == "error":
-        if now - _last_watch[0] < CONFIG.watch_every_seconds:
-            return
-        _last_watch[0] = now
-    task = asyncio.create_task(_watch(c, list(steps), why))
-    _watch_tasks.add(task)
-    task.add_done_callback(_watch_tasks.discard)
-
-
 async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
     """One coin through the whole desk. With dry_run nothing is bought."""
     db.log_event("checking", f"Bezig met ${c.symbol}", c.mint, c.symbol, {"mcap": c.market_cap_usd})
@@ -156,7 +123,6 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         shadow.record(c, why)
         if not dry_run:
             _retry_later(c)
-            maybe_watch(c, steps, why)
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "reject", "why": why}
 
     votes = await agents.run_all(c, ev)
