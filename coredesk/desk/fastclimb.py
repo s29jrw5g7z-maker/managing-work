@@ -202,6 +202,7 @@ class Launch:
     state: str = "watching"  # watching | rejected | triggered
     reason: str = ""
     done_at: float = 0.0
+    mayhem: bool = False
 
 
 REJECT_KEYS = ["slot0_bundle", "dev_allocation", "dev_dump", "low_buyers", "low_velocity", "out_of_sol_range",
@@ -229,7 +230,11 @@ class MomentumEngine:
                     symbol=(ev["symbol"] or "?")[:12], token_program=ev["token_program"], supply=ev["supply"],
                     create_slot=slot, created_at=now, vsol=ev["vsol"], vtoken=ev["vtoken"], last_buy_t=now)
         self.active[ln.mint] = ln
-        if ev.get("mayhem") or ev.get("cashback"):
+        ln.mayhem = bool(ev.get("mayhem"))
+        # Mayhem launches (about half of all launches on 2026-12-09) trade like any other once the
+        # buy and sell name Global's mayhem fee recipient; verified by simulating a buy and a sell on
+        # mainnet. Cashback launches use a layout we have not verified: still rejected (fail closed).
+        if ev.get("cashback") or (ln.mayhem and not CONFIG.fc_mayhem):
             return self._reject(ln, "unsupported_mode", now)
         return None
 
@@ -366,6 +371,7 @@ class LiveExecutor:
         self.client = httpx.AsyncClient(timeout=10)
         self.blockhash: Hash | None = None
         self.fee_recipient: Pubkey = FALLBACK_FEE_RECIPIENT
+        self.mayhem_fee_recipient: Pubkey | None = None   # Global bytes 483:515, required on mayhem coins
         self.tip_accounts: list[Pubkey] = [Pubkey.from_string(a) for a in JITO_TIP_FALLBACK]
         self.payer: Pubkey | None = None
         self.buyback: list[Pubkey] = []
@@ -391,6 +397,9 @@ class LiveExecutor:
             raw = base64.b64decode(info["value"]["data"][0])
             if raw[:8] == GLOBAL_ACCOUNT and len(raw) >= 997:
                 self.fee_recipient = Pubkey.from_bytes(raw[41:73])
+                mayhem = Pubkey.from_bytes(raw[483:515])
+                if mayhem != Pubkey.default() and mayhem != self.fee_recipient:
+                    self.mayhem_fee_recipient = mayhem
                 self.buyback = [Pubkey.from_bytes(raw[741 + 32 * i:773 + 32 * i]) for i in range(8)]
         except Exception as exc:  # noqa: BLE001
             logger.warning("global lookup failed: %s", type(exc).__name__)
@@ -405,6 +414,15 @@ class LiveExecutor:
         except Exception as exc:  # noqa: BLE001
             logger.info("jito tip accounts lookup failed, using list: %s", type(exc).__name__)
         await self.refresh_blockhash()
+
+    def fee_recipient_for(self, mayhem: bool) -> Pubkey:
+        """Normal coins pay Global's fee recipient; mayhem coins only accept the mayhem one
+        (any other gives NotAuthorized 6000 in fee_recipient.rs)."""
+        if not mayhem:
+            return self.fee_recipient
+        if self.mayhem_fee_recipient is None:
+            raise RuntimeError("mayhem fee recipient unknown")
+        return self.mayhem_fee_recipient
 
     async def refresh_blockhash(self) -> None:
         res = await self.rpc("getLatestBlockhash", [{"commitment": "processed"}])
@@ -520,6 +538,7 @@ class Position:
     sell_failures: int = 0
     vsol: int = 0
     vtoken: int = 0
+    mayhem: bool = False
 
 
 def sniper_size_lamports() -> int:
@@ -705,7 +724,8 @@ class FastClimbSniperEngine:
             if est <= 0 or self.exec.blockhash is None:
                 return
             ixs = [create_ata_instruction(self.exec.payer, self.exec.payer, mint, ln.token_program),
-                   buy_instruction(self.exec.payer, mint, creator, ln.token_program, self.exec.fee_recipient, size,
+                   buy_instruction(self.exec.payer, mint, creator, ln.token_program,
+                                   self.exec.fee_recipient_for(ln.mayhem), size,
                                    min_tokens, buyback=self.exec.buyback)]
             try:
                 unsigned = build_unsigned(self.exec.payer, ixs, self.exec.blockhash, CONFIG.fc_priority_microlamports,
@@ -735,7 +755,7 @@ class FastClimbSniperEngine:
                            remaining=tokens, peak_price=entry_price, last_price=entry_price, opened_at=time.time(),
                            last_buy_t=now, slot0_buyers=len(ln.slot0_buyers), entry_velocity=last3, vsol=ln.vsol, vtoken=ln.vtoken,
                            detect_ms=(built - detected_at) * 1000, build_ms=(built - detected_at) * 1000,
-                           send_ms=(sent - built) * 1000, spent_lamports=spent)
+                           send_ms=(sent - built) * 1000, spent_lamports=spent, mayhem=ln.mayhem)
             self.positions[ln.mint] = pos
             self.lat_build.append(pos.build_ms)
             self.lat_send.append(pos.send_ms)
@@ -786,7 +806,8 @@ class FastClimbSniperEngine:
             try:
                 if self.exec.blockhash is None:
                     raise RuntimeError("no blockhash")
-                ix = sell_instruction(self.exec.payer, mint, creator, pos.token_program, self.exec.fee_recipient,
+                ix = sell_instruction(self.exec.payer, mint, creator, pos.token_program,
+                                      self.exec.fee_recipient_for(pos.mayhem),
                                       amount, min_out, buyback=self.exec.buyback)
                 urgent = reason in ("HARD_SL", "STAGNATION")
                 unsigned = build_unsigned(self.exec.payer, [ix], self.exec.blockhash,
@@ -928,6 +949,7 @@ class FastClimbSniperEngine:
                 info = await self.exec.rpc("getAccountInfo", [str(bonding_curve_pda(mint)), {"encoding": "base64"}])
                 raw = base64.b64decode(info["value"]["data"][0])
                 creator = str(Pubkey.from_bytes(raw[49:81]))
+                mayhem = len(raw) > 81 and raw[81] == 1   # BondingCurve.is_mayhem_mode
                 minfo = await self.exec.rpc("getAccountInfo", [row["mint"], {"encoding": "base64"}])
                 program = Pubkey.from_string(minfo["value"]["owner"])
                 bal = await self.exec.token_balance(mint, program) or 0
@@ -943,7 +965,7 @@ class FastClimbSniperEngine:
                 entry_sol=row["size_sol"] or 0.0, tokens=bal, remaining=bal,
                 peak_price=row["peak_price_usd"] or entry, last_price=row["last_price_usd"] or entry,
                 opened_at=row["entry_ts"] or time.time(), last_buy_t=time.monotonic(),
-                spent_lamports=int((row["size_sol"] or 0.0) * LAMPORTS))
+                spent_lamports=int((row["size_sol"] or 0.0) * LAMPORTS), mayhem=mayhem)
             self.acct_queue.put_nowait(str(bonding_curve_pda(mint)))
 
     # ---- evaluation and audit log

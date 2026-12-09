@@ -119,3 +119,37 @@ def test_instruction_layout():
 def test_curve_math():
     assert fc.curve_tokens_out(30_000_000_000, 1_000_000_000_000_000, 80_000_000) > 0
     assert fc.curve_sol_out(30_000_000_000, 1_000_000_000_000_000, 1_000_000_000) >= 0
+
+
+# ---- mayhem launches (2026-12-09: about half of all launches; verified by a mainnet simulation)
+def _create_v2(mint, creator, mayhem, cashback):
+    d = base64.b64decode(_create(mint, creator)) + bytes(fc.TOKEN_2022) + bytes([int(mayhem), int(cashback)])
+    return base64.b64encode(d).decode()
+
+
+def test_mayhem_launch_is_watched_not_rejected():
+    e, m = fc.MomentumEngine(), k(5)
+    ev = fc.decode_event(_create_v2(m, k(99), mayhem=True, cashback=False))
+    assert ev["mayhem"] and not ev["cashback"]
+    assert e.on_create(ev, 1, 0.0) is None
+    assert e.active[str(m)].mayhem is True and e.rejections["unsupported_mode"] == 0
+
+
+def test_cashback_launch_still_rejected():
+    e, m = fc.MomentumEngine(), k(6)
+    ev = fc.decode_event(_create_v2(m, k(99), mayhem=False, cashback=True))
+    res = e.on_create(ev, 1, 0.0)
+    assert res and res[0] == "reject" and res[2] == "unsupported_mode"
+
+
+def test_mayhem_uses_the_mayhem_fee_recipient():
+    ex = fc.LiveExecutor()
+    ex.fee_recipient, ex.mayhem_fee_recipient = k(41), k(48)
+    assert ex.fee_recipient_for(False) == k(41)
+    assert ex.fee_recipient_for(True) == k(48)
+    ex.mayhem_fee_recipient = None
+    try:
+        ex.fee_recipient_for(True)
+        raise AssertionError("must refuse a mayhem trade without the mayhem fee recipient")
+    except RuntimeError:
+        pass

@@ -154,6 +154,7 @@ class Config:
     copy_mirror_sol: float = field(default_factory=lambda: _float("COPY_MIRROR_SOL", 0.05))
     copy_mirror_max_age_s: float = field(default_factory=lambda: _float("COPY_MIRROR_MAX_AGE_S", 120.0))
     copy_max_round_trip_pct: float = field(default_factory=lambda: _float("COPY_MAX_ROUND_TRIP_PCT", 10.0))
+    fc_mayhem: bool = field(default_factory=lambda: os.getenv("FC_MAYHEM", "true").lower() == "true")
     fc_max_positions: int = field(default_factory=lambda: _int("FC_MAX_POSITIONS", 3))
     fc_hold_seconds: float = field(default_factory=lambda: _float("FC_HOLD_SECONDS", 12.0))
     fc_min_age_seconds: float = field(default_factory=lambda: _float("FC_MIN_AGE_SECONDS", 2.5))
