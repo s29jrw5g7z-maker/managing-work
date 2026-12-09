@@ -1,8 +1,8 @@
-"""Risk: every cycle, for every open position. Stop at -6% from entry; once a
-position is +12%, a trailing stop 10% below the peak (at least +4% kept),
-20% kept from a +30% peak, and 15% below the peak from +60% (at least +40%
-kept). A stop fills at
-whatever price is left, so a crash can lose far more than 6%."""
+"""Risk: every cycle, for every open position. Stop at -6% from entry. At +30%
+half is sold; the other half then has its stop at the entry price and runs:
+the trail arms only from a +100% peak (25% below the peak, at least +50%
+kept; from +150% 20%, at least +100%). A stop fills at whatever price is
+left, so a crash can lose far more than 6%."""
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +14,7 @@ from .sources import dexscreener
 
 logger = logging.getLogger("desk.risk")
 
-REASON_NL = {"stop_loss": "stop -6%", "trailing_stop": "trailing stop", "manual_flatten": "alles verkocht",
+REASON_NL = {"stop_loss": "stop-loss", "break_even": "rest op instap verkocht", "trailing_stop": "trailing stop", "manual_flatten": "alles verkocht",
              "copy_exit": "gevolgde wallet verkocht",
              "take_profit": "winst gepakt, helft"}
 
@@ -26,9 +26,15 @@ REASON_NL = {"stop_loss": "stop -6%", "trailing_stop": "trailing stop", "manual_
 # range niet met 2 euro winst". So no small-profit exits any more: half is sold
 # at +150%, the trail only arms once a coin has doubled (+100% peak). Below that
 # only the -6% stop sells.
-TP1_PCT = 150.0
+# 2026-12-09 09:05, user: "Zorg voor meer groen minder rood". All 8 green bot
+# trades since the evening before ended between +7% and +26%; none reached
+# +100%, so the +150% rule turned them into stops. The user chose: half at +30%
+# (green locked), the other half's stop moves to the entry price (it can no
+# longer turn red) and it runs to the +100%/+150% trail.
+TP1_PCT = 30.0
 TP1_SELL_FRACTION = 0.5
 ARM_PCT = 100.0
+BREAK_EVEN_PCT = 0.0   # after the half at +30%: the rest is sold when it falls back to the entry
 
 
 def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
@@ -236,16 +242,20 @@ async def check_all() -> list[dict]:
         entry = pos["entry_price_usd"] or price
         peak = max(pos["peak_price_usd"] or entry, price)
         reason, armed = exit_reason(entry, peak, price, bool(pos["trailing_armed"]))
+        tp1 = _tp1_done(pos)
+        if not reason and tp1 and (price - entry) / entry * 100 <= BREAK_EVEN_PCT:
+            reason = "break_even"
         if not reason and pos["mint"] == target:
             real = await _quote_pnl(pos)
-            if real is not None and real <= CONFIG.stop_loss_pct:
-                logger.info("risk: %s screen %+.1f%% but a sell now gives %+.1f%%: stop",
-                            pos["symbol"], (price / entry - 1) * 100, real)
-                reason = "stop_loss"
+            floor = BREAK_EVEN_PCT if tp1 else CONFIG.stop_loss_pct
+            if real is not None and real <= floor:
+                logger.info("risk: %s screen %+.1f%% but a sell now gives %+.1f%%: %s",
+                            pos["symbol"], (price / entry - 1) * 100, real, "break even" if tp1 else "stop")
+                reason = "break_even" if tp1 else "stop_loss"
         if not reason and copywatch.copied_sellers(pos["mint"], pos["entry_ts"] or 0):
             reason = "copy_exit"  # the wallet we copied is out: so are we ("same exit")
         db.update_position(pos["mint"], peak, price, armed)
-        if not reason and not _tp1_done(pos) and (price - entry) / entry * 100 >= TP1_PCT:
+        if not reason and not tp1 and (price - entry) / entry * 100 >= TP1_PCT:
             action = await _take_profit(pos, price, (price - entry) / entry * 100)
             if action:
                 actions.append(action)

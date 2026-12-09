@@ -475,7 +475,7 @@ function render(st){
   const tr=$("trades"); clear(tr);
   const green=st.exits.filter(e=>(e.sol||0)>0).length; $("trsub").textContent=`${green} groen · ${st.exits.length-green} rood`;
   if(!st.exits.length) tr.appendChild(el("div","empty","Nog geen gesloten trades"));
-  const rs={stop_loss:"stop -6%",trailing_stop:"trailing stop",manual_flatten:"flatten",copy_exit:"wallet verkocht",take_profit:"winst gepakt (helft)"};
+  const rs={stop_loss:"stop-loss",break_even:"rest op instap verkocht",trailing_stop:"trailing stop",manual_flatten:"flatten",copy_exit:"wallet verkocht",take_profit:"winst gepakt (helft)"};
   st.exits.forEach(e=>tr.appendChild(item(e.symbol, sym(e.symbol), (rs[e.reason]||e.reason)+" · "+ago(e.ts,st.now)+" geleden",
      sol(e.sol)+" SOL", (e.pnl_pct>=0?"+":"")+Number(e.pnl_pct).toFixed(1)+"%", (e.sol||0)>=0?"up":"dn")));
 

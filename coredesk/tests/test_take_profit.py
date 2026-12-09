@@ -28,14 +28,16 @@ def _cycle(monkeypatch, price, fractions):
     return asyncio.run(risk.check_all())
 
 
-def test_half_is_sold_at_plus_150_and_the_rest_runs(monkeypatch):
+def test_half_is_sold_at_plus_30_and_the_rest_runs_to_the_big_trail(monkeypatch):
     _open()
     sold = []
-    acts = _cycle(monkeypatch, 2.55, sold)
+    acts = _cycle(monkeypatch, 1.31, sold)
     assert [a["reason"] for a in acts] == ["take_profit"] and sold == [("take_profit", 0.5)]
     pos = db.open_positions()[0]
     assert pos["size_sol"] == 0.05 and pos["tp1_done"] == 1 and abs(pos["entry_costs_sol"] - 0.002) < 1e-9
-    assert _cycle(monkeypatch, 3.00, sold) == []           # no second take-profit: the rest runs
+    assert _cycle(monkeypatch, 1.80, sold) == []           # no second take-profit, no trail below +100%
+    assert _cycle(monkeypatch, 1.20, sold) == []           # +80% peak back to +20%: the rest still runs
+    assert _cycle(monkeypatch, 3.00, sold) == []           # +200%: trail armed
     acts = _cycle(monkeypatch, 2.35, sold)                  # 20% under the +200% peak
     assert [a["reason"] for a in acts] == ["trailing_stop"] and sold[-1] == ("trailing_stop", 1.0)
     with db.connect() as conn:
@@ -43,7 +45,18 @@ def test_half_is_sold_at_plus_150_and_the_rest_runs(monkeypatch):
     assert [(r[0], round(r[1], 3)) for r in rows] == [("take_profit", 0.05), ("trailing_stop", 0.05)]
 
 
-def test_below_plus_150_nothing_is_taken(monkeypatch):
+def test_after_the_half_the_rest_is_sold_at_the_entry_not_at_minus_6(monkeypatch):
     _open()
     sold = []
-    assert _cycle(monkeypatch, 2.25, sold) == [] and sold == []
+    _cycle(monkeypatch, 1.35, sold)
+    assert _cycle(monkeypatch, 1.01, sold) == []           # still above the entry
+    acts = _cycle(monkeypatch, 0.99, sold)
+    assert [a["reason"] for a in acts] == ["break_even"] and sold[-1] == ("break_even", 1.0)
+    assert db.open_positions() == []
+
+
+def test_below_plus_30_nothing_is_taken(monkeypatch):
+    _open()
+    sold = []
+    assert _cycle(monkeypatch, 1.29, sold) == [] and sold == []
+    assert _cycle(monkeypatch, 1.05, sold) == []           # before the half, a dip is no break-even exit
