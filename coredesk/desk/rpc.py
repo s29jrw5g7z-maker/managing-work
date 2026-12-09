@@ -224,7 +224,7 @@ async def recent_signatures(address: str, limit: int = 10) -> list[dict]:
 async def get_parsed_transaction(signature: str) -> dict | None:
     async with httpx.AsyncClient() as client:
         return await _rpc(client, "getTransaction", [signature, {
-            "encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+            "encoding": "jsonParsed", "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
 
 
 async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
@@ -238,7 +238,7 @@ async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
             sigs = await _rpc(client, "getSignaturesForAddress", [acc["pubkey"], {"limit": 50}])
             for sig in list(reversed(sigs or []))[:max_txs]:  # oldest first: the purchase that funded it
                 tx = await _rpc(client, "getTransaction", [sig["signature"], {
-                    "encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+                    "encoding": "jsonParsed", "maxSupportedTransactionVersion": 1, "commitment": "confirmed"}])
                 if bought_in_tx(tx, owner, mint):
                     return True
     return False
@@ -300,7 +300,7 @@ async def sol_change(signature: str, owner: str, tries: int = 3) -> int | None:
     async with httpx.AsyncClient() as client:
         for attempt in range(tries):
             tx = await _rpc(client, "getTransaction",
-                            [signature, {"maxSupportedTransactionVersion": 0, "commitment": "confirmed",
+                            [signature, {"maxSupportedTransactionVersion": 1, "commitment": "confirmed",
                                          "encoding": "json"}])
             if tx and tx.get("meta"):
                 keys = tx["transaction"]["message"]["accountKeys"]
