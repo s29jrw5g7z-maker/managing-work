@@ -40,8 +40,10 @@ def normalize_rpc_url(raw: str | None) -> str:
     if raw is None:
         return default
     s = raw.strip().strip("'\"").strip()
-    if s.upper().startswith("SOLANA_RPC_URL="):
-        s = s.split("=", 1)[1].strip().strip("'\"").strip()
+    for name in ("SOLANA_RPC_URL_2=", "SOLANA_RPC_URL="):
+        if s.upper().startswith(name):
+            s = s.split("=", 1)[1].strip().strip("'\"").strip()
+            break
     if not s:
         return default
     if len(s) == 36 and s.count("-") == 4 and set(s) <= _UUID_CHARS:
@@ -51,6 +53,19 @@ def normalize_rpc_url(raw: str | None) -> str:
     if "://" not in s:
         s = "https://" + s.lstrip("/")
     return s
+
+
+PUBLIC_RPC = "https://api.mainnet-beta.solana.com"
+
+
+def fallback_rpc_url(primary: str, raw: str | None) -> str:
+    """Second RPC for reads when the first one is rate limited or drops
+    (SOLANA_RPC_URL_2, e.g. a free Helius or Alchemy key). Unset: the public
+    mainnet RPC, unless that already is the first one. "" means none."""
+    if raw is not None and raw.strip().strip("'\"").strip().lower() in ("off", "none", "0"):
+        return ""
+    url = normalize_rpc_url(raw) if raw and raw.strip().strip("'\"").strip() else PUBLIC_RPC
+    return "" if url == primary else url
 
 
 def on_railway() -> bool:
@@ -75,6 +90,8 @@ class Config:
     solana_private_key: str | None = field(default_factory=lambda: os.getenv("SOLANA_PRIVATE_KEY"))
     solana_rpc_url: str = field(
         default_factory=lambda: normalize_rpc_url(os.getenv("SOLANA_RPC_URL")))
+    solana_rpc_url_2: str = field(default_factory=lambda: fallback_rpc_url(
+        normalize_rpc_url(os.getenv("SOLANA_RPC_URL")), os.getenv("SOLANA_RPC_URL_2")))
     jupiter_api_key: str | None = field(default_factory=lambda: os.getenv("JUPITER_API_KEY"))
     pumpportal_api_key: str | None = field(default_factory=lambda: os.getenv("PUMPPORTAL_API_KEY"))
     rugcheck_api_key: str | None = field(default_factory=lambda: os.getenv("RUGCHECK_API_KEY"))

@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, callout, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, wallethist, walletbal, risk
+from . import agents, callout, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
 from .config import CONFIG, on_railway
 from .infra import health
 
@@ -349,6 +349,7 @@ def _slow_parts(conn) -> dict:
         "scanned": scanned[0]["n"] if scanned else 0,
         "passed": passed[0]["n"] if passed else 0,
         "learn": learn.scorecard(learn_votes, learn_shadows),
+        "votetest": votetest.from_db(conn),
         "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": {"checked_hour": sum(1 for row in day_cards if row["ts"] > hour_ago),
@@ -580,6 +581,7 @@ def build_state() -> dict:
         "reasons": slow["reasons"],
         "speed": {**slow["speed"], "queue": len(scout.PENDING)},
         "learn": slow["learn"],
+        "votetest": slow["votetest"],
         "copy_wallets": wallets, "funnel": funnel, "overview": ov,
         "missed": slow["missed"], "recap": slow["recap"], "slow_age_s": round(time.monotonic() - _slow_cache["at"], 1),
         "rules": {"size_pct": CONFIG.compounder_pct or CONFIG.position_size_pct,
