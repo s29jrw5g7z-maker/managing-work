@@ -1,5 +1,6 @@
 """Risk: every cycle, for every open position. Stop at -6% from entry; once a
-position is +12%, a trailing stop 6% below the peak. A stop fills at
+position is +12%, a trailing stop 6% below the peak, wider for big runners
+(10% from a +30% peak, at least +20% kept; 15% from +60%, at least +40% kept). A stop fills at
 whatever price is left, so a crash can lose far more than 6%."""
 from __future__ import annotations
 
@@ -38,9 +39,24 @@ def exit_reason(entry: float, peak: float, price: float, armed: bool) -> tuple[s
         armed = True
     if pnl <= CONFIG.stop_loss_pct:
         return "stop_loss", armed
-    if armed and peak and (price - peak) / peak * 100 <= -CONFIG.trailing_stop_pct:
+    if armed and peak and price <= trailing_stop_price(entry, peak):
         return "trailing_stop", armed
     return None, armed
+
+
+# Let winners run (user, 2026-12-09: "sommige trades laten doorlopen voor meer
+# winst"). The trail widens as the peak rises, so a strong runner is not sold
+# on the first 6% dip, and a floor locks in part of the gain at each step.
+# (peak gain %, trail % below the peak, minimum locked gain %)
+TRAIL_TIERS = ((60.0, 15.0, 40.0), (30.0, 10.0, 20.0))
+
+
+def trailing_stop_price(entry: float, peak: float) -> float:
+    gain = (peak - entry) / entry * 100 if entry else 0.0
+    for min_gain, trail, floor in TRAIL_TIERS:
+        if gain >= min_gain:
+            return max(peak * (1 - trail / 100), entry * (1 + floor / 100))
+    return peak * (1 - CONFIG.trailing_stop_pct / 100)
 
 
 SOLD = {"simulated", "Success", "filled"}
