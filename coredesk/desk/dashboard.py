@@ -353,7 +353,7 @@ def build_state() -> dict:
         funnel_rows = _rows(conn, "SELECT stage, outcome, COUNT(DISTINCT mint) AS n FROM decisions WHERE ts>? "
                                   "GROUP BY stage, outcome", (day,))
         copy_signals = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='copy' AND ts>?", (day,))
-        held_mints = _rows(conn, "SELECT mint FROM positions WHERE entry_ts>?", (day,))
+        held_mints = _rows(conn, "SELECT mint, entry_ts FROM positions WHERE entry_ts>?", (day,))
         ov = overview(conn)
         day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
                                 "ORDER BY id DESC LIMIT 3000", (time.time() - 86400,))
@@ -414,12 +414,11 @@ def build_state() -> dict:
               "bought": fr.get(("executor", "pass"), 0),
               "stops": sum(1 for e in day_exits if e["reason"] == "stop_loss"),
               "wins": sum(1 for e in day_exits if (e["pnl_pct"] or 0) > 0)}
-    bought_mints = {h["mint"] for h in held_mints}
     wallets = []
     for e in copywallets.entries():
         w = {**e, **copywatch.summary(e["address"])}
         if w["last"]:
-            w["last"]["copied"] = w["last"]["mint"] in bought_mints
+            w["last"]["copied"] = copied_this_buy(w["last"], held_mints)
         wallets.append(w)
 
     r = report.build("live" if CONFIG.live_trading else "paper")
@@ -474,6 +473,18 @@ def build_state() -> dict:
                   "max_open": CONFIG.max_open_positions, "max_hour": CONFIG.max_trades_per_hour,
                   "daily": CONFIG.daily_loss_limit_pct},
     }
+
+
+COPIED_WITHIN_SECONDS = 300
+
+
+def copied_this_buy(last: dict, positions) -> bool:
+    """"bot kocht mee" only when the desk opened this coin within 5 minutes after
+    this wallet's buy, not for any buy of the same coin earlier that day
+    ($MAXX, 2026-12-09: the card said "bot kocht mee" while the guard rejected it)."""
+    ts = last.get("ts") or 0
+    return any(p["mint"] == last.get("mint") and 0 <= (p["entry_ts"] or 0) - ts <= COPIED_WITHIN_SECONDS
+               for p in positions)
 
 
 PAGE = (Path(__file__).parent / "dashboard.html")

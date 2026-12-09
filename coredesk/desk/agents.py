@@ -175,6 +175,8 @@ async def copy(c: Candidate) -> dict:
     extra = f", {airdropped} niet zelf gekocht (genegeerd)" if airdropped else ""
     extra += f", {failed} niet te lezen" if failed else ""
     read = len(watched) - failed
+    if len(wallets) > len(watched):  # say how many of the list were really checked for this coin
+        extra += f" ({read} van {len(wallets)} op de lijst gecontroleerd)"
     if bought:
         return vote("COPY", "yes", f"{bought}/{read} gevolgde wallets kochten erin{extra}")
     return vote("COPY", "abstain", f"geen van {read} gevolgde wallets heeft deze munt{extra}")

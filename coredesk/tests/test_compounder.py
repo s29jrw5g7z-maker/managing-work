@@ -56,3 +56,11 @@ def test_goal_stop_off_by_default(monkeypatch, tmp_path):
     _cfg(monkeypatch, walletbal, goal_stop_sol=0.0, pause_flag_path=str(tmp_path / "PAUSE"))
     monkeypatch.setitem(walletbal._state, "sol", 99.0)
     assert walletbal.check_goal_stop() is False
+
+
+def test_bot_kocht_mee_only_for_this_buy():
+    from desk import dashboard
+    pos = [{"mint": "MAXX", "entry_ts": 1000.0}]
+    assert dashboard.copied_this_buy({"mint": "MAXX", "ts": 900.0}, pos) is True
+    assert dashboard.copied_this_buy({"mint": "MAXX", "ts": 5000.0}, pos) is False   # bought hours earlier
+    assert dashboard.copied_this_buy({"mint": "OTHER", "ts": 900.0}, pos) is False
