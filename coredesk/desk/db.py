@@ -127,7 +127,6 @@ CREATE INDEX IF NOT EXISTS ix_votes_ts ON votes(ts);
 CREATE INDEX IF NOT EXISTS ix_votes_mint ON votes(mint);
 CREATE INDEX IF NOT EXISTS ix_scans_ts_mint ON scans(ts, mint);
 CREATE INDEX IF NOT EXISTS ix_decisions_ts ON decisions(ts, stage, outcome, mint);
-CREATE INDEX IF NOT EXISTS ix_decisions_stage ON decisions(stage, outcome, mint);
 CREATE INDEX IF NOT EXISTS ix_shadow_ts ON shadow(ts);
 CREATE INDEX IF NOT EXISTS ix_exits_ts ON exits(ts);
 CREATE INDEX IF NOT EXISTS ix_orders_mint_ts ON orders(mint, ts);
