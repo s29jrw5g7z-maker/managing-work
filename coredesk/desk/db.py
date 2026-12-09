@@ -222,6 +222,14 @@ def last_exit(mint: str) -> tuple[float, float | None] | None:
         return (row[0], row[1]) if row else None
 
 
+def last_entry_price(mint: str) -> float | None:
+    """Entry price (USD) of the newest position in this mint, open or closed."""
+    with connect() as conn:
+        row = conn.execute("SELECT entry_price_usd FROM positions WHERE mint=? ORDER BY entry_ts DESC LIMIT 1",
+                           (mint,)).fetchone()
+        return float(row[0]) if row and row[0] else None
+
+
 def losing_exits_since(mint: str, since_ts: float) -> int:
     with connect() as conn:
         return conn.execute("SELECT COUNT(*) FROM exits WHERE mint=? AND ts>=? AND pnl_pct<0",

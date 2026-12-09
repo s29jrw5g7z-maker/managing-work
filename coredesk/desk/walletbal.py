@@ -9,6 +9,7 @@ The numbers never go into push notifications."""
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import logging
 import time
 
@@ -44,11 +45,47 @@ async def refresh() -> None:
     _state.update(sol=lamports / LAMPORTS_PER_SOL, ts=time.time(), error=None, address=_short(address))
 
 
+def open_value_sol() -> float:
+    """What the open positions would bring back, from the last price the risk loop saw."""
+    from . import db
+    total = 0.0
+    for p in db.open_positions():
+        entry, last = p["entry_price_usd"], p["last_price_usd"]
+        if entry and last:
+            total += float(p["size_sol"] or 0) * last / entry
+    return total
+
+
+def check_goal(now: float | None = None) -> bool:
+    """Send the user one push message when the wallet first reaches WALLET_GOAL_USD.
+    A flag file on the volume makes sure a restart does not send it again."""
+    from . import alerts, db, solprice
+    sol, usd = _state["sol"], solprice.usd(now)
+    goal = CONFIG.wallet_goal_usd
+    if sol is None or not usd or goal <= 0:
+        return False
+    worth = (sol + open_value_sol()) * usd
+    flag = Path(CONFIG.wallet_goal_flag_path)
+    if worth < goal or (flag.exists() and flag.read_text().strip() == f"{goal:.0f}"):
+        return False
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text(f"{goal:.0f}")
+    text = f"Doel bereikt: je burner-wallet is ${worth:,.0f} waard (doel ${goal:,.0f}). De bot draait door."
+    db.log_event("info", text)
+    alerts.notify(text)
+    logger.info("wallet goal reached: $%.0f >= $%.0f", worth, goal)
+    return True
+
+
 async def wallet_loop() -> None:
     if not enabled():
         return
     while True:
         await refresh()
+        try:
+            check_goal()
+        except Exception as exc:  # noqa: BLE001  a goal message never stops the balance poll
+            logger.warning("goal check failed: %s", type(exc).__name__)
         await asyncio.sleep(POLL_SECONDS)
 
 

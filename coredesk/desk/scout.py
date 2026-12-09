@@ -28,6 +28,23 @@ logger = logging.getLogger("desk.scout")
 # mint -> rank (1 = hottest) from the last GeckoTerminal trending pass. Read by RANK.
 TRENDING_RANK: dict[str, int] = {}
 
+# mint -> (seen_ts, 1h volume USD) of every in-window coin the scout saw. RANK falls back to
+# this when GeckoTerminal's trending list is missing (Railway's IP is often 429'd there).
+VOLUME_SEEN: dict[str, tuple[float, float]] = {}
+VOLUME_WINDOW_SECONDS = 1800
+VOLUME_MIN_FIELD = 20  # fewer coins than this seen: a rank says too little
+
+
+def volume_rank(mint: str, now: float | None = None) -> tuple[int, int] | None:
+    """(rank, field size) of this coin by 1h volume among coins seen in the last 30 minutes."""
+    now = time.time() if now is None else now
+    for m in [m for m, (ts, _) in VOLUME_SEEN.items() if now - ts > VOLUME_WINDOW_SECONDS]:
+        VOLUME_SEEN.pop(m, None)
+    if mint not in VOLUME_SEEN or len(VOLUME_SEEN) < VOLUME_MIN_FIELD:
+        return None
+    mine = VOLUME_SEEN[mint][1]
+    return 1 + sum(1 for _, v in VOLUME_SEEN.values() if v > mine), len(VOLUME_SEEN)
+
 # Migrated mints arrive at age ~0, below the minimum age. They wait here and
 # are re-checked until they enter the window or grow too old.
 # mint -> [first_seen_ts, last_checked_ts]
@@ -83,6 +100,7 @@ def build_candidate(mint: str, source: str, pair: dict) -> Candidate | None:
         volume_h1_usd=f(volume.get("h1")), volume_m5_usd=f(volume.get("m5")), volume_h24_usd=f(volume.get("h24")),
         price_usd=float(pair["priceUsd"]) if pair.get("priceUsd") else None,
         price_change_m5_pct=f((pair.get("priceChange") or {}).get("m5")),
+        price_change_h1_pct=f((pair.get("priceChange") or {}).get("h1")),
         buys_h1=h1.get("buys"), sells_h1=h1.get("sells"), buys_h24=h24.get("buys"), sells_h24=h24.get("sells"),
         pool_address=pair.get("pairAddress"), dex=pair.get("dexId"), raw=pair,
     )
@@ -119,6 +137,8 @@ async def enrich(mints: list[str], source: str) -> list[Candidate]:
             db.log_scan(cand.mint, cand.symbol, source, cand.age_seconds, cand.market_cap_usd,
                         cand.liquidity_usd, cand.to_snapshot())
         if in_window(cand):
+            if cand.volume_h1_usd is not None:
+                VOLUME_SEEN[mint] = (now, cand.volume_h1_usd)
             out.append(cand)
         elif source == COPY_SOURCE and now - _copy_told.get(mint, 0.0) >= CONFIG.reject_cooldown_seconds:
             _copy_told[mint] = now  # say once why a copied coin is not checked (yet)

@@ -94,7 +94,7 @@ class Config:
     max_market_cap_usd: float = field(default_factory=lambda: _float("MAX_MARKET_CAP_USD", 20_000_000))
 
     # --- Guard: hard kill rules (fail closed) ---
-    min_liquidity_usd: float = field(default_factory=lambda: _float("MIN_LIQUIDITY_USD", 40_000))
+    min_liquidity_usd: float = field(default_factory=lambda: _float("MIN_LIQUIDITY_USD", 60_000))
     min_volume_h24_usd: float = field(default_factory=lambda: _float("MIN_VOLUME_H24_USD", 40_000))
     min_trades_h24: int = field(default_factory=lambda: _int("MIN_TRADES_H24", 150))
     max_mcap_liquidity_ratio: float = field(default_factory=lambda: _float("MAX_MCAP_LIQ_RATIO", 100.0))
@@ -105,6 +105,15 @@ class Config:
     max_bundle_pct: float = field(default_factory=lambda: _float("MAX_BUNDLE_PCT", 15.0))
     min_lp_locked_pct: float = field(default_factory=lambda: _float("MIN_LP_LOCKED_PCT", 50.0))
     max_price_impact_pct: float = field(default_factory=lambda: _float("MAX_PRICE_IMPACT_PCT", 3.0))
+    # 2026-12-09 analysis of 11 live core trades: the losers were bought after the run-up
+    # (+46% to +479% above the hour's low), the winners close to it (+8% to +17%).
+    max_rise_h1_pct: float = field(default_factory=lambda: _float("MAX_RISE_H1_PCT", 100.0))
+    max_above_1h_low_pct: float = field(default_factory=lambda: _float("MAX_ABOVE_1H_LOW_PCT", 40.0))
+    # Buy + sell straight back may cost at most this much, measured twice, RECHECK seconds apart.
+    max_round_trip_pct: float = field(default_factory=lambda: _float("MAX_ROUND_TRIP_PCT", 3.0))
+    round_trip_recheck_seconds: float = field(default_factory=lambda: _float("ROUND_TRIP_RECHECK_SECONDS", 20.0))
+    # After any exit: leave the coin alone this long, and afterwards never buy it above the last entry.
+    rebuy_wait_hours: float = field(default_factory=lambda: _float("REBUY_WAIT_HOURS", 6.0))
 
     # --- Agents and core ---
     # Buy only when no agent says no and at least this many say yes.
@@ -180,6 +189,10 @@ class Config:
 
     # --- Files ---
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", _data_path("coredesk.db")))
+    # Push message once when the burner wallet (on-chain SOL plus open positions) is worth this much.
+    wallet_goal_usd: float = field(default_factory=lambda: _float("WALLET_GOAL_USD", 500.0))
+    wallet_goal_flag_path: str = field(default_factory=lambda: os.getenv("WALLET_GOAL_FLAG_PATH",
+                                                                        _data_path("GOAL_SENT")))
     flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", _data_path("FLATTEN")))
     pause_flag_path: str = field(default_factory=lambda: os.getenv("PAUSE_FLAG_PATH", _data_path("PAUSE")))
 

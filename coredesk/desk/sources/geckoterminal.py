@@ -72,9 +72,11 @@ async def trending_pools(duration: str = "1h") -> list[dict]:
     return data.get("data", [])
 
 
-async def ohlcv(pool_address: str, timeframe: str = "minute", aggregate: int = 5, limit: int = 60) -> dict:
-    data = await _get(
-        f"/networks/solana/pools/{pool_address}/ohlcv/{timeframe}",
-        params={"aggregate": aggregate, "limit": limit},
-    )
+async def ohlcv(pool_address: str, timeframe: str = "minute", aggregate: int = 5, limit: int = 60,
+                token: str | None = None) -> dict:
+    """Candles [ts, open, high, low, close, volume]; `token` picks which side's price (a mint)."""
+    params = {"aggregate": aggregate, "limit": limit}
+    if token:
+        params["token"] = token
+    data = await _get(f"/networks/solana/pools/{pool_address}/ohlcv/{timeframe}", params=params)
     return data.get("data", {})

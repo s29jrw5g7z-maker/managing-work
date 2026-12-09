@@ -17,7 +17,7 @@ logger = logging.getLogger("desk.agents")
 AGENTS = ["FEED", "RANK", "SURGE", "ALPHA", "COPY", "HOLD", "WHALE", "DEV"]
 ROLES = {
     "FEED": "nieuwe pairs, koopdruk",
-    "RANK": "trending rang",
+    "RANK": "trending / volume-rang",
     "SURGE": "volume-piek 5 min",
     "ALPHA": "brede groep kopers",
     "COPY": "wallets die jij volgt",
@@ -43,10 +43,19 @@ def feed(c: Candidate) -> dict:
     return vote("FEED", "abstain", f"{age_h:.1f}u oud, {buys}/{sells}")
 
 
+VOLUME_TOP_N = 10
+
+
 def rank(c: Candidate) -> dict:
     r = scout.TRENDING_RANK.get(c.mint)
     if r is not None and r <= CONFIG.trend_top_n:
         return vote("RANK", "yes", f"trending #{r}")
+    vr = scout.volume_rank(c.mint)
+    if vr is not None:
+        pos, of = vr
+        if pos <= VOLUME_TOP_N:
+            return vote("RANK", "yes", f"volume #{pos} van {of} munten (1u)")
+        return vote("RANK", "abstain", f"volume #{pos} van {of} munten (1u)")
     return vote("RANK", "abstain", "niet in trending" if r is None else f"trending #{r}")
 
 

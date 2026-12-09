@@ -12,10 +12,11 @@ def test_no_rebuy_right_after_an_exit():
     now = time.time()
     assert loop.recently_exited("LossMint", now) and loop.recently_exited("WinMint", now)
     assert loop.skip("LossMint") and not loop.recently_exited("NeverMint", now)
-    # after 1.5 hours the winner may come back, the loser not yet
-    later = now + 1.5 * 3600
-    assert not loop.recently_exited("WinMint", later) and loop.recently_exited("LossMint", later)
-    assert not loop.recently_exited("LossMint", now + 5 * 3600)
+    # 2026-12-09: both wait 6 hours (RUMORS and UEI were bought back 1-2 hours after a win and lost)
+    later = now + 5 * 3600
+    assert loop.recently_exited("WinMint", later) and loop.recently_exited("LossMint", later)
+    assert not loop.recently_exited("WinMint", now + 6.1 * 3600)
+    assert not loop.recently_exited("LossMint", now + 6.1 * 3600)
 
 
 def test_failed_exit_retries_at_once_with_wider_slippage(monkeypatch):

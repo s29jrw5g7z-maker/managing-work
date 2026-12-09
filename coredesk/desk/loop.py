@@ -56,14 +56,15 @@ SOFT_RETRY_SECONDS = 300        # liquidity/volume/route just short: numbers can
 HARD_REJECT_SECONDS = 3600      # rarely changes; saves RPC credits for fresh coins
 # Market numbers that can still grow, or lookups that can still appear.
 SOFT_RULES = {"chasing_pump", "price_change_unknown", "min_liquidity", "min_volume_h24", "min_trades_h24", "price_unknown", "no_buy_route", "no_sell_route",
-              "round_trip_loss", "rugcheck_unavailable", "lp_lock_unknown", "holders_unknown", "bundles_unknown",
+              "round_trip_loss", "late_entry", "late_entry_unknown", "rebuy_higher", "rugcheck_unavailable", "lp_lock_unknown", "holders_unknown", "bundles_unknown",
               "mcap_liquidity_ratio"}
 HARD_RULES = {"mint_authority_live", "freeze_authority_live", "unknown_token_program", "token2022_extension",
               "rugged", "known_rug_deployer", "creator_split", "creator_unknown"}
 
 
-REENTRY_AFTER_LOSS_SECONDS = 4 * 3600  # sold at a loss: leave the coin alone for 4 hours
-REENTRY_AFTER_WIN_SECONDS = 3600       # sold at a profit: no chasing it straight back in
+# 2026-12-09: RUMORS and UEI were bought back 70-100 minutes after a win, 30-37% higher, and lost.
+REENTRY_AFTER_LOSS_SECONDS = CONFIG.rebuy_wait_hours * 3600
+REENTRY_AFTER_WIN_SECONDS = CONFIG.rebuy_wait_hours * 3600
 REPEAT_LOSER_WINDOW_SECONDS = 24 * 3600
 
 

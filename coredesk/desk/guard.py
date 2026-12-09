@@ -7,13 +7,15 @@ Returns evidence plus a list of steps the dashboard shows on the coin card
 ("Gevonden -> Rug check -> ...")."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
 from . import db, jupiter, rpc
 from .candidate import Candidate
 from .config import CONFIG
-from .sources import rugcheck
+from .infra import http
+from .sources import geckoterminal, rugcheck
 
 logger = logging.getLogger("desk.guard")
 
@@ -79,9 +81,52 @@ async def round_trip_loss_pct(mint: str) -> float:
     if sol_back <= 0 or not sell.get("routePlan"):
         raise Reject("no_sell_route", "Jupiter returned no route back to SOL")
     loss = (1 - sol_back / size) * 100
-    if loss > 2 * CONFIG.max_price_impact_pct:
+    if loss > CONFIG.max_round_trip_pct:
         raise Reject("round_trip_loss", f"buy+sell loses {loss:.1f}%")
     return loss
+
+
+_sleep = asyncio.sleep  # tests swap this for a no-op
+
+
+async def round_trip_twice(mint: str) -> float:
+    """The cost check, done twice with a pause between: on 2026-12-09 ForeFork passed one
+    quote and a sell 13 seconds after the buy lost 19.5%. Both must pass; the worse counts."""
+    first = await round_trip_loss_pct(mint)
+    await _sleep(CONFIG.round_trip_recheck_seconds)
+    return max(first, await round_trip_loss_pct(mint))
+
+
+CANDLES_TTL = 60.0
+
+
+async def above_hour_low_pct(c: Candidate) -> float:
+    """How far the price is above the lowest price of the last hour (1-minute candles from
+    GeckoTerminal). No pool, no candles or a 429 means we cannot tell, so reject."""
+    if not c.pool_address:
+        raise Reject("late_entry_unknown", "no pool address")
+    try:
+        data = await http.cached(f"candles:{c.pool_address}:{c.mint}", CANDLES_TTL,
+                                 lambda: geckoterminal.ohlcv(c.pool_address, "minute", aggregate=1, limit=60,
+                                                             token=c.mint))
+        rows = (data.get("attributes") or {}).get("ohlcv_list") or []
+    except Exception as exc:  # noqa: BLE001
+        raise Reject("late_entry_unknown", f"{type(exc).__name__}: {exc}".splitlines()[0][:160]) from exc
+    lows = [float(r[3]) for r in rows if len(r) >= 5 and r[3]]
+    if len(lows) < 10:
+        raise Reject("late_entry_unknown", f"only {len(lows)} candles")
+    last = float(max(rows, key=lambda r: r[0])[4])
+    low = min(lows)
+    if low <= 0 or last <= 0:
+        raise Reject("late_entry_unknown", "zero price in candles")
+    return (last / low - 1) * 100
+
+
+def rebuy_check(c: Candidate) -> None:
+    """A coin we sold before: never back in above the last entry price."""
+    last = db.last_entry_price(c.mint)
+    if last and c.price_usd and c.price_usd > last:
+        raise Reject("rebuy_higher", f"price {c.price_usd / last * 100 - 100:+.0f}% above our last entry")
 
 
 def bundle_pct(report: dict, supply: float) -> float:
@@ -122,6 +167,11 @@ async def check(c: Candidate, steps: list[str]) -> dict:
         raise Reject("price_change_unknown", "no 5-minute price change")
     if c.price_change_m5_pct >= CONFIG.max_chase_m5_pct:
         raise Reject("chasing_pump", f"+{c.price_change_m5_pct:.0f}% in 5 minutes")
+    if c.price_change_h1_pct is None:
+        raise Reject("price_change_unknown", "no 1-hour price change")
+    if c.price_change_h1_pct > CONFIG.max_rise_h1_pct:
+        raise Reject("late_entry", f"+{c.price_change_h1_pct:.0f}% in 1 hour")
+    rebuy_check(c)
     if c.market_cap_usd and c.liquidity_usd:
         ratio = c.market_cap_usd / c.liquidity_usd
         if ratio > CONFIG.max_mcap_liquidity_ratio:
@@ -198,9 +248,16 @@ async def check(c: Candidate, steps: list[str]) -> dict:
               insider_networks=len(report.get("insiderNetworks") or []))
     steps.append(f"Rug check: dev {dev:.1f}%, bundles {bundles:.1f}%, top-10 {top10:.0f}%, LP {lp_locked:.0f}% lock")
 
-    # 6. Can we get out again?
-    ev["round_trip_loss_pct"] = await round_trip_loss_pct(c.mint)
-    steps.append(f"Verkoopbaar: heen en terug {ev['round_trip_loss_pct']:.1f}% kosten")
+    # 6. Not at the top of a run: price close to the hour's low.
+    above = await above_hour_low_pct(c)
+    if above > CONFIG.max_above_1h_low_pct:
+        raise Reject("late_entry", f"+{above:.0f}% above the 1-hour low")
+    ev["above_1h_low_pct"] = above
+    steps.append(f"Instap: {above:.0f}% boven het laagste punt van het uur")
+
+    # 7. Can we get out again, cheaply, twice in a row?
+    ev["round_trip_loss_pct"] = await round_trip_twice(c.mint)
+    steps.append(f"Verkoopbaar: heen en terug {ev['round_trip_loss_pct']:.1f}% kosten (2x gemeten)")
     return ev
 
 

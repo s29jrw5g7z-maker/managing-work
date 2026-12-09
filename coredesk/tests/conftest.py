@@ -54,6 +54,7 @@ def fresh_db():
             os.remove(os.environ[k])
     db.init_db()
     scout.TRENDING_RANK.clear()
+    scout.VOLUME_SEEN.clear()
     yield
 
 
@@ -62,7 +63,7 @@ def good():
     return Candidate(
         mint="MINT1", symbol="GOOD", discovered_ts=10_000, pair_created_ts=10_000 - 5 * 3600,
         market_cap_usd=1_000_000, liquidity_usd=100_000, volume_h1_usd=60_000, volume_m5_usd=15_000,
-        volume_h24_usd=500_000, price_usd=0.01, price_change_m5_pct=2.0, buys_h1=80, sells_h1=40, buys_h24=900, sells_h24=700,
+        volume_h24_usd=500_000, price_usd=0.01, price_change_m5_pct=2.0, price_change_h1_pct=10.0, buys_h1=80, sells_h1=40, buys_h24=900, sells_h24=700,
         pool_address="POOL1",
     )
 
@@ -77,12 +78,14 @@ def report(**over):
 def fakes(monkeypatch):
     """Installs network fakes for RPC, RugCheck and Jupiter. Returns a dict
     the test can change before calling the guard."""
-    from desk import jupiter, rpc
-    from desk.sources import rugcheck
+    from desk import guard, jupiter, rpc
+    from desk.sources import geckoterminal, rugcheck
 
     state = {
         "auth": {}, "holders": None, "report": report(), "rpc_error": None, "dev_balance": 0,
         "copy_balance": 0, "quotes": None,
+        # an hour of 1-minute candles: low 0.009, last close 0.01 (+11% above the low)
+        "candles": [[1000 + 60 * i, 0.0095, 0.0101, 0.009, 0.0095 if i < 59 else 0.01, 1.0] for i in range(60)],
     }
 
     async def fake_auth(mint):
@@ -115,6 +118,17 @@ def fakes(monkeypatch):
     monkeypatch.setattr(rpc, "get_token_balance_raw", fake_balance)
     monkeypatch.setattr(rugcheck, "get_report", fake_report)
     monkeypatch.setattr(jupiter, "get_quote", fake_quote)
+
+    async def fake_ohlcv(pool, timeframe="minute", aggregate=1, limit=60, token=None):
+        if isinstance(state["candles"], Exception):
+            raise state["candles"]
+        return {"attributes": {"ohlcv_list": state["candles"]}}
+
+    async def no_sleep(_s):
+        return None
+
+    monkeypatch.setattr(geckoterminal, "ohlcv", fake_ohlcv)
+    monkeypatch.setattr(guard, "_sleep", no_sleep)
     return state
 
 
