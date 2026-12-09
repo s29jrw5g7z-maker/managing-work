@@ -230,6 +230,10 @@ async def current_price(mint: str) -> float | None:
     return exit_price(dexscreener.best_pair_for_mint(pairs or [], mint), (jup or {}).get(mint))
 
 
+# When the risk loop last priced each open position (the dashboard shows the age).
+PRICE_TS: dict[str, float] = {}
+LAST_CHECK: dict = {"ts": None}
+
 _amounts: dict[str, int] = {}   # mint -> token amount held (fixed while the position is open)
 QUOTE_BELOW_PCT = 3.0           # quote positions the screen shows under +3%: a lagging feed hides a drop
 
@@ -281,6 +285,8 @@ async def check_all() -> list[dict]:
             logger.warning("risk: no price for %s this cycle", pos["mint"])
             continue
         priced.append((pos, price))
+        PRICE_TS[pos["mint"]] = time.time()
+    LAST_CHECK["ts"] = time.time()
     # One sell quote per cycle (Jupiter allows about one call a second, shared
     # with the guard): the weakest position the screen still shows under +3%.
     weak = [(p, pr) for p, pr in priced if p["entry_price_usd"] and (pr / p["entry_price_usd"] - 1) * 100 < QUOTE_BELOW_PCT]

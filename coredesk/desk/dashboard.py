@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, callout, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, wallethist, walletbal, risk
+from . import agents, callout, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, wallethist, walletbal, risk
 from .config import CONFIG, on_railway
 from .infra import health
 
@@ -368,6 +368,99 @@ def _slow_parts(conn) -> dict:
     return data
 
 
+def _status_parts(conn, open_pos: list) -> dict:
+    """Rows for the status block, the position details and the coin timelines (status.py)."""
+    now = time.time()
+    mints = [p["mint"] for p in open_pos]
+    q = ",".join("?" * len(mints))
+    orders, partials = {}, {}
+    if mints:
+        for o in _rows(conn, f"SELECT mint, side, status, ts, size_sol FROM orders WHERE mint IN ({q}) "
+                             f"ORDER BY ts DESC", mints):
+            orders.setdefault(o["mint"], {"side": o["side"], "status": o["status"], "ts": o["ts"],
+                                          "size_sol": o["size_sol"]})
+        entry = {p["mint"]: p["entry_ts"] or 0 for p in open_pos}
+        for e in _rows(conn, f"SELECT mint, ts, COALESCE(net_pnl_sol, gross_pnl_sol) AS sol FROM exits "
+                             f"WHERE mint IN ({q})", mints):
+            if e["ts"] >= entry[e["mint"]]:   # a half-sale of this same position
+                partials[e["mint"]] = (partials.get(e["mint"]) or 0.0) + (e["sol"] or 0.0)
+    decisions = _rows(conn, "SELECT ts, mint, stage, outcome, reason, detail_json FROM decisions "
+                            "WHERE ts>? ORDER BY id DESC LIMIT 300", (now - 1800,))
+    seen: list[str] = []
+    for d in decisions:
+        if d["mint"] not in seen:
+            seen.append(d["mint"])
+    seen = seen[:12]
+    decisions = [d for d in decisions if d["mint"] in seen]
+    votes, symbols, tl_orders = {}, {}, {}
+    if seen:
+        q2 = ",".join("?" * len(seen))
+        for v in _rows(conn, f"SELECT mint, MAX(symbol) AS symbol, COUNT(*) AS n, SUM(vote='yes') AS yes, "
+                             f"SUM(vote='no') AS no FROM votes WHERE mint IN ({q2}) AND ts>? GROUP BY mint",
+                       (*seen, now - 1800)):
+            votes[v["mint"]] = {"n": v["n"], "yes": v["yes"] or 0, "no": v["no"] or 0}
+            symbols[v["mint"]] = v["symbol"]
+        for e in _rows(conn, f"SELECT mint, symbol FROM events WHERE mint IN ({q2}) AND symbol IS NOT NULL "
+                             f"AND ts>? GROUP BY mint", (*seen, now - 1800)):
+            symbols.setdefault(e["mint"], e["symbol"])
+        for o in _rows(conn, f"SELECT mint, status, ts FROM orders WHERE mint IN ({q2}) AND side='buy' AND ts>? "
+                             f"ORDER BY ts DESC", (*seen, now - 1800)):
+            tl_orders.setdefault(o["mint"], {"status": o["status"], "ts": o["ts"]})
+    scout_ts = _rows(conn, "SELECT MAX(ts) AS ts FROM scans")
+    buys_hour = _rows(conn, "SELECT COUNT(*) AS n FROM orders WHERE side='buy' AND status IN "
+                            "('filled','simulated','Success') AND ts>?", (now - 3600,))
+    return {"orders": orders, "partials": partials, "decisions": decisions, "votes": votes, "symbols": symbols,
+            "tl_orders": tl_orders, "scout_ts": scout_ts[0]["ts"] if scout_ts else None,
+            "buys_hour": buys_hour[0]["n"] if buys_hour else None}
+
+
+def status_block(top: dict, open_pos: list, ov: dict, wallet: dict, desk_balance: float) -> dict:
+    from . import copywatch, fastclimb
+    now = time.time()
+    live = CONFIG.live_trading
+    if live:
+        # last known balance, even when old (its age shows under "Databronnen"); the buy itself
+        # reads the balance again on-chain, so an old reading never lets a buy through
+        sol = wallet.get("sol") if wallet.get("enabled") else None
+        free = None if sol is None else max(0.0, sol - CONFIG.live_sol_reserve)
+        value = wallet.get("value_sol") if sol is not None else None
+        wallet_ts = now - wallet["age_s"] if wallet.get("age_s") is not None else None
+    else:
+        used = sum(p["size_sol"] or 0 for p in open_pos)
+        free, value, wallet_ts = max(0.0, desk_balance - used), desk_balance, now
+    nxt = status.next_buy_sol(free, guard.position_size_lamports() / 1e9)
+    loss_today = max(-db.net_pnl_today_sol(), 0.0)
+    loss_total = max(-(ov.get("total_net_sol") or 0.0), 0.0)
+    try:
+        sniper_pause = fastclimb.loss_streak_pause() if CONFIG.fastclimb else None
+    except Exception:  # noqa: BLE001  unknown, shown as such
+        sniper_pause = "onbekend"
+    can, why = status.buy_verdict(loss_kill(), live, free, nxt)
+    prices_ts = min((risk.PRICE_TS.get(p["mint"]) or 0 for p in open_pos if p["mode"] != "pump"), default=None) \
+        or risk.LAST_CHECK["ts"]
+    return {
+        "can_buy": can, "why": why, "live": live,
+        "free_sol": free, "next_buy_sol": nxt, "wallet_value_sol": value,
+        "open_n": len(open_pos), "open_max": CONFIG.max_open_positions,
+        "trade_net_today_sol": ov.get("today_net_sol"), "trade_net_total_sol": ov.get("total_net_sol"),
+        "per_source_today": [{"source": r["source"], "n": r["n"], "net_sol": r["net_sol"]} for r in ov.get("today", [])],
+        "brakes": status.brakes(paused=loop.paused(), flatten=loop.flatten_requested(), loss_today=loss_today,
+                                loss_total=loss_total, open_n=len(open_pos), buys_hour=top["buys_hour"],
+                                wallet_value=value, sniper_on=CONFIG.fastclimb, sniper_pause=sniper_pause,
+                                free_sol=free, next_buy=nxt),
+        "sources": status.source_rows(now, wallet_ts=wallet_ts, prices_ts=prices_ts, scout_ts=top["scout_ts"],
+                                      copy_ts=copywatch._last.get("poll") or None,
+                                      solprice_ts=solprice._state.get("ts"), health=health.view()),
+        "positions": status.position_rows(open_pos, top["orders"], top["partials"], risk.PRICE_TS, now),
+        "timeline": status.timeline(top["decisions"], top["votes"], top["tl_orders"], top["symbols"]),
+        "copy_list_n": len(copywallets.entries()),
+    }
+
+
+def loss_kill() -> str | None:
+    return loop.kill_switch()
+
+
 def build_state() -> dict:
     if not Path(CONFIG.db_path).exists():
         db.init_db()
@@ -376,8 +469,9 @@ def build_state() -> dict:
     try:
         exits = _rows(conn, "SELECT ts, symbol, reason, pnl_pct, gross_pnl_sol, net_pnl_sol, mode FROM exits "
                             "ORDER BY ts")
-        open_pos = _rows(conn, "SELECT mint, symbol, entry_ts, entry_price_usd, last_price_usd, size_sol, agree, "
-                               "trailing_armed FROM positions WHERE status='open' ORDER BY entry_ts DESC")
+        open_pos = _rows(conn, "SELECT mint, symbol, entry_ts, entry_price_usd, last_price_usd, peak_price_usd, "
+                               "size_sol, agree, mode, trailing_armed FROM positions WHERE status='open' "
+                               "ORDER BY entry_ts DESC")
         events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events ORDER BY id DESC LIMIT 40")
         trade_events = _rows(conn, "SELECT id, ts, kind, symbol, text FROM events WHERE kind IN ('buy','sell') "
                                    "ORDER BY id DESC LIMIT 10")
@@ -400,6 +494,7 @@ def build_state() -> dict:
         held_mints = _rows(conn, "SELECT mint, entry_ts FROM positions WHERE entry_ts>?", (day,))
         ov = overview(conn)
         slow = _slow_parts(conn)
+        top = _status_parts(conn, open_pos)
     finally:
         conn.close()
 
@@ -446,10 +541,12 @@ def build_state() -> dict:
             w["last"]["copied"] = copied_this_buy(w["last"], held_mints)
         wallets.append(w)
 
+    wallet_view = walletbal.view(bal)
     return {
         "now": time.time(),
+        "status": status_block(top, open_pos, ov, wallet_view, bal),
         "mode": "live" if CONFIG.live_trading else "paper",
-        "wallet": walletbal.view(bal),
+        "wallet": wallet_view,
         "stack": stack, "balance": bal, "multiple": bal / stack if stack else 1.0,
         "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve,
         "today": today_summary(exits),

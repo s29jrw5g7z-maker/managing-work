@@ -130,6 +130,32 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 .tabs button.on{background:rgba(46,232,138,.12);color:var(--g);border-color:rgba(46,232,138,.4)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chips span{font-size:11px;padding:3px 8px;border-radius:9px;background:rgba(255,255,255,.06);color:#c6ceda}
+.stx{padding:14px 14px 12px;margin-bottom:12px}
+.stx-buy{display:flex;align-items:center;gap:8px;font-weight:800;font-size:16px}
+.stx-buy i{width:10px;height:10px;border-radius:50%;background:var(--g);flex:none;box-shadow:0 0 10px var(--g)}
+.stx-buy.no i{background:var(--r);box-shadow:0 0 10px var(--r)}
+.stx-why{color:var(--mut);font-size:12px;margin:3px 0 10px}
+.stx-n{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stx-n div{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 9px;min-width:0}
+.stx-n b{display:block;font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stx-n span{display:block;color:var(--mut);font-size:10.5px}
+.stx-h{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin:11px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:11px;font-weight:600;padding:5px 8px;border-radius:99px;border:1px solid var(--line2);background:var(--card2);white-space:nowrap}
+.chip:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:#5b6573;vertical-align:1px}
+.chip.actief:before,.chip.vers:before{background:var(--g)}.chip.geraakt:before,.chip.fout:before{background:var(--r)}
+.chip.oud:before{background:var(--y)}.chip.uit:before{background:#5b6573}.chip.onbekend:before{background:transparent;border:1px solid var(--mut)}
+.stx-age{font-size:11px;color:var(--mut);margin-top:10px}.stx-age.stale{color:var(--r);font-weight:700}
+.pos{padding:11px 13px;border-top:1px solid var(--line)}.pos:first-child{border-top:0}
+.pos .r1{display:flex;gap:8px;align-items:baseline}.pos .r1 b{font-size:14px}.pos .r1 .sp{flex:1}
+.pos .kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-top:5px;font-size:11.5px;color:var(--mut)}
+.pos .kv em{font-style:normal;color:var(--txt)}
+.tl{padding:10px 13px;border-top:1px solid var(--line)}.tl:first-child{border-top:0}
+.tl .steps{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.tl .s{font-size:10.5px;padding:3px 7px;border-radius:8px;background:var(--card2);color:var(--mut)}
+.tl .s.ok{color:var(--g);background:rgba(46,232,138,.1)}.tl .s.no{color:var(--r);background:rgba(255,77,106,.1)}
+.tl .r1{display:flex;gap:6px;align-items:baseline}
+.tl .note{font-size:11px;color:var(--mut);margin-top:4px}
 .list{overflow:hidden}
 .it{display:flex;align-items:center;gap:11px;padding:11px 13px;border-top:1px solid var(--line)}
 .it:first-child{border-top:0}
@@ -193,6 +219,22 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   </div>
   <div class="ticker" id="ticker"></div>
   <div class="alert" id="alert"><b id="alert-t"></b><span id="alert-s"></span></div>
+  <div class="glass stx" id="stx" aria-label="Status">
+    <div class="stx-buy" id="stx-buy"><i></i><span id="stx-buy-t">status laden…</span></div>
+    <div class="stx-why" id="stx-why"></div>
+    <div class="stx-n">
+      <div><b class="mono" id="stx-free">–</b><span>vrij SOL</span></div>
+      <div><b class="mono" id="stx-next">–</b><span>volgende koop</span></div>
+      <div><b class="mono" id="stx-open">–</b><span>open</span></div>
+      <div><b class="mono" id="stx-tday">–</b><span>handel vandaag</span></div>
+      <div><b class="mono" id="stx-ttot">–</b><span>handel totaal</span></div>
+      <div><b class="mono" id="stx-wal">–</b><span>wallet nu</span></div>
+    </div>
+    <div class="stx-h">Per bron vandaag</div><div class="chips" id="stx-src"></div>
+    <div class="stx-h">Remmen</div><div class="chips" id="stx-brakes"></div>
+    <div class="stx-h">Databronnen</div><div class="chips" id="stx-fresh"></div>
+    <div class="stx-age" id="stx-age"></div>
+  </div>
 
   <div class="glass hero">
     <div class="row"><span class="lab">Saldo</span><div class="sp"></div><span class="mult" id="mult">1.00x</span></div>
@@ -233,7 +275,7 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   <h3>Sniper <span class="sp"></span><span class="sub" id="ov-snsub"></span></h3>
   <div class="glass ov" id="ov-sniper"></div>
 
-  <h3 id="j-open">Open posities</h3>
+  <h3 id="j-open">Open posities <span class="sp"></span><span class="sub" id="open-sub"></span></h3>
   <div class="glass list" id="open"></div>
 
   <h3 id="j-trades">Trades <span class="sp"></span><span class="sub" id="trsub"></span></h3>
@@ -248,6 +290,9 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
     <button class="btn" id="b-pause">Pauze</button>
     <button class="btn warn" id="b-flat">Alles verkopen</button>
   </div>
+
+  <h3 id="j-tl">Tijdlijn per coin <span class="sp"></span><span class="sub">laatste 30 min</span></h3>
+  <div class="glass list" id="tl"></div>
 
   <h3 id="j-log">Live log <span class="sp"></span><span class="sub">scout → guard → core → execute</span></h3>
   <div class="glass log" id="log"></div>
@@ -499,6 +544,60 @@ function liveLog(rows){
     box.appendChild(row); });
 }
 
+
+const STATE_NL={actief:"actief",uit:"uit",geraakt:"geraakt",onbekend:"onbekend",vers:"vers",oud:"oud",fout:"fout"};
+function fmtSol(v,d){ return v==null?"?":Number(v).toFixed(d||3); }
+function signed(v){ return v==null?"?":(v>=0?"+":"")+Number(v).toFixed(4); }
+function chip(cls, text, title){ const c=el("span","chip "+cls,text); if(title) c.title=title; return c; }
+function renderStatus(st){
+  const s=st.status; if(!s) return;
+  const b=$("stx-buy"); b.className="stx-buy"+(s.can_buy?"":" no");
+  $("stx-buy-t").textContent=(s.live?"LIVE":"PAPIER")+" · "+(s.can_buy?"kan kopen":"koopt nu niet");
+  $("stx-why").textContent=s.why||"";
+  $("stx-free").textContent=fmtSol(s.free_sol);
+  $("stx-next").textContent=s.next_buy_sol==null?"?":(s.next_buy_sol?fmtSol(s.next_buy_sol):"geen");
+  $("stx-open").textContent=`${s.open_n}/${s.open_max}`;
+  const td=$("stx-tday"); td.textContent=signed(s.trade_net_today_sol); td.className="mono "+((s.trade_net_today_sol||0)>=0?"up":"dn");
+  const tt=$("stx-ttot"); tt.textContent=signed(s.trade_net_total_sol); tt.className="mono "+((s.trade_net_total_sol||0)>=0?"up":"dn");
+  $("stx-wal").textContent=fmtSol(s.wallet_value_sol);
+  const src=$("stx-src"); clear(src);
+  (s.per_source_today||[]).forEach(r=>src.appendChild(chip(r.n?((r.net_sol||0)>=0?"vers":"geraakt"):"uit",
+     `${r.source} ${r.n?signed(r.net_sol)+" ("+r.n+")":"geen trades"}`)));
+  const br=$("stx-brakes"); clear(br);
+  (s.brakes||[]).forEach(x=>br.appendChild(chip(x.state, `${x.name}: ${x.label||STATE_NL[x.state]||x.state}`, x.detail)));
+  const fr=$("stx-fresh"); clear(fr);
+  (s.sources||[]).forEach(x=>fr.appendChild(chip(x.state, x.name+(x.age_s!=null?" "+ago(st.now-x.age_s,st.now):(x.state==="onbekend"?" onbekend":"")), x.note||"")));
+  const op=$("open"); clear(op);
+  $("open-sub").textContent=`${s.positions.length} open · gerealiseerd en geschat apart`;
+  if(!s.positions.length) op.appendChild(el("div","empty","Geen open posities"));
+  s.positions.forEach(p=>{ const d=el("div","pos"); const r1=el("div","r1");
+    r1.appendChild(el("b",null,"$"+(p.symbol||"?"))); r1.appendChild(el("span","sub",p.source+" · "+fmtSol(p.size_sol,4)+" SOL"));
+    r1.appendChild(el("span","sp"));
+    const pc=el("b","mono "+((p.open_pct||0)>=0?"up":"dn"), p.open_pct==null?"?":(p.open_pct>=0?"+":"")+p.open_pct.toFixed(1)+"%"); r1.appendChild(pc);
+    d.appendChild(r1);
+    const kv=el("div","kv");
+    const add=(k,v)=>{ const x=el("div",null,k+" "); x.appendChild(el("em",null,v)); kv.appendChild(x); };
+    add("instap", p.entry_price==null?"?":"$"+Number(p.entry_price).toPrecision(4)+" · "+ago(p.entry_ts,st.now)+" geleden");
+    add("koers", p.last_price==null?"?":"$"+Number(p.last_price).toPrecision(4)+(p.quote_age_s==null?(p.source==="sniper"?" · sniper prijst zelf":" · leeftijd onbekend"):" · "+p.quote_age_s+"s oud"));
+    add("stop", p.stop||"?");
+    add("order", p.order?`${p.order.side} ${p.order.status} · ${ago(p.order.ts,st.now)}`:"geen order gevonden");
+    add("open (geschat)", p.open_sol_est==null?"?":signed(p.open_sol_est)+" SOL");
+    add("al gerealiseerd", p.realised_sol==null?"–":signed(p.realised_sol)+" SOL");
+    d.appendChild(kv); op.appendChild(d); });
+  const tl=$("tl"); clear(tl);
+  if(!(s.timeline||[]).length) tl.appendChild(el("div","empty","Nog geen coin gecontroleerd in 30 min"));
+  const names={found:"gevonden",guard:"guard",votes:"stemmen",core:"core",veto:"veto",order:"order",confirmed:"bevestigd"};
+  (s.timeline||[]).forEach(t=>{ const d=el("div","tl"); const r1=el("div","r1");
+    r1.appendChild(el("b",null,"$"+(t.symbol||"?"))); r1.appendChild(el("span","sub"," · "+ago(t.ts,st.now)+" geleden")); d.appendChild(r1);
+    const steps=el("div","steps"); let last=null;
+    Object.keys(names).forEach(k=>{ const v=t[k]; steps.appendChild(el("span","s"+(v?(v.ok?" ok":" no"):""), names[k]+(v?(v.ok?" ✓":" ✗"):" –")));
+      if(v&&v.note) last=v.note; });
+    d.appendChild(steps); if(last) d.appendChild(el("div","note",last)); tl.appendChild(d); });
+}
+
+setInterval(()=>{ const a=$("stx-age"); if(!a) return; if(!lastOk){ a.textContent="nog geen data"; return; }
+  const s=Date.now()/1000-lastOk; a.textContent="laatste update "+Math.floor(s)+"s geleden"+(s>15?" · OUD: verbinding of server traag":"");
+  a.className="stx-age"+(s>15?" stale":""); },1000);
 function render(st){
   $("mode").textContent = st.mode==="live" ? "LIVE" : "papier"; $("mode").className = "pill " + (st.mode==="live"?"live":"paper");
   // Headline = the real wallet (as Phantom shows it) plus open coins at their current value;
@@ -572,10 +671,7 @@ function render(st){
   network(st.agents, st.latest_voted||null, st.min_agree);
   coinCard(st);
 
-  const op=$("open"); clear(op);
-  if(!st.open.length) op.appendChild(el("div","empty","Geen open posities"));
-  st.open.forEach(p=>op.appendChild(item(p.symbol, sym(p.symbol), `${Number(p.size_sol).toFixed(4)} SOL · ${p.agree||"?"}/8 eens${p.trailing?" · trailing aan":""}`,
-     (p.pnl_pct>=0?"+":"")+p.pnl_pct.toFixed(1)+"%", null, p.pnl_pct>=0?"up":"dn")));
+  renderStatus(st);
 
   renderOverview(st);
 
