@@ -25,6 +25,19 @@ def flatten_requested() -> bool:
     return Path(CONFIG.flatten_flag_path).exists()
 
 
+def clear_old_pause() -> bool:
+    """Removes a pause flag set before CLEAR_PAUSE_BEFORE; a newer pause (pressed
+    after that moment) stays. Returns True when a flag was removed."""
+    flag = Path(CONFIG.pause_flag_path)
+    if CONFIG.clear_pause_before <= 0 or not flag.exists():
+        return False
+    if flag.stat().st_mtime >= CONFIG.clear_pause_before:
+        return False
+    flag.unlink()
+    db.log_event("info", "Oude pauze opgeheven bij de start (CLEAR_PAUSE_BEFORE): de bot handelt weer")
+    return True
+
+
 def paused() -> bool:
     return Path(CONFIG.pause_flag_path).exists()
 
@@ -286,6 +299,8 @@ async def run_forever() -> None:
                 sum(a in have for a, _ in copywallets.ADD_IN), len(copywallets.ADD_IN))
     mode = "LIVE" if CONFIG.live_trading else "papier"
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
+    if clear_old_pause():
+        logger.info("old pause flag removed (CLEAR_PAUSE_BEFORE)")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()
     from . import fastclimb

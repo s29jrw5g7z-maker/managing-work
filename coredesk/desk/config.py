@@ -212,6 +212,9 @@ class Config:
                                                                         _data_path("GOAL_SENT")))
     flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", _data_path("FLATTEN")))
     pause_flag_path: str = field(default_factory=lambda: os.getenv("PAUSE_FLAG_PATH", _data_path("PAUSE")))
+    # Unix time: a pause flag older than this is removed at startup (a restart
+    # chosen by the user to trade again after an automatic stop). 0 = never.
+    clear_pause_before: float = field(default_factory=lambda: _float("CLEAR_PAUSE_BEFORE", 0.0))
 
     # --- Push notifications to the phone via the ntfy app (optional) ---
     ntfy_topic: str | None = field(default_factory=lambda: os.getenv("NTFY_TOPIC") or None)

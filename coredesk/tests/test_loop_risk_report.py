@@ -138,3 +138,30 @@ def test_stop_fires_on_jupiter_price_while_dexscreener_lags(monkeypatch):
     monkeypatch.setattr(jupiter, "get_prices", jup)
     actions = asyncio.run(risk.check_all())
     assert actions and actions[0]["reason"] == "stop_loss" and round(actions[0]["pnl_pct"], 1) == -8.0
+
+
+def test_old_pause_is_cleared_but_a_new_one_stays(monkeypatch, tmp_path):
+    import dataclasses
+    import os
+    import time as _t
+    from desk import db, loop
+    db.init_db()
+    flag = tmp_path / "PAUSE"
+    flag.touch()
+    os.utime(flag, (_t.time() - 3600, _t.time() - 3600))
+    monkeypatch.setattr(loop, "CONFIG", dataclasses.replace(loop.CONFIG, pause_flag_path=str(flag),
+                                                            clear_pause_before=_t.time() - 60))
+    assert loop.clear_old_pause() and not flag.exists()
+    flag.touch()  # pressed after the restart moment: stays
+    assert not loop.clear_old_pause() and flag.exists()
+    monkeypatch.setattr(loop, "CONFIG", dataclasses.replace(loop.CONFIG, clear_pause_before=0.0))
+    assert not loop.clear_old_pause() and flag.exists()
+
+
+def test_total_loss_limit_zero_is_off(monkeypatch):
+    import dataclasses
+    from desk import db, loop
+    db.init_db()
+    db.log_exit("BigLoss", "BL", "stop_loss", 1.0, -90.0, gross_pnl_sol=-5.0)
+    monkeypatch.setattr(loop, "CONFIG", dataclasses.replace(loop.CONFIG, total_loss_limit_pct=0.0))
+    assert not loop.total_loss_hit()
