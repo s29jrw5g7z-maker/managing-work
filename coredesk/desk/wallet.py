@@ -69,3 +69,33 @@ def sign_close_accounts(accounts: list[tuple[str, str]], blockhash: str) -> byte
     ]) for account, program in accounts]
     message = MessageV0.try_compile(me, ixs, [], Hash.from_string(blockhash))
     return bytes(VersionedTransaction(message, [kp]))
+
+
+def sign_burn_and_close(accounts: list[tuple[str, str, str, int]], blockhash: str) -> bytes:
+    """Builds and signs one transaction that burns every token in the given
+    accounts and then closes them, sending their rent back to this wallet.
+    `accounts` holds (token account, mint, token program, raw amount). Burn is
+    instruction 8 and CloseAccount 9 in both SPL Token and Token-2022. Only for
+    worthless spam tokens the user named; see reclaim.BURN_MINTS."""
+    from solders.hash import Hash
+    from solders.instruction import AccountMeta, Instruction
+    from solders.message import MessageV0
+    from solders.pubkey import Pubkey
+
+    kp = _load_keypair()
+    me = kp.pubkey()
+    ixs = []
+    for account, mint, program, amount in accounts:
+        prog, acc = Pubkey.from_string(program), Pubkey.from_string(account)
+        ixs.append(Instruction(prog, bytes([8]) + int(amount).to_bytes(8, "little"), [
+            AccountMeta(acc, is_signer=False, is_writable=True),
+            AccountMeta(Pubkey.from_string(mint), is_signer=False, is_writable=True),
+            AccountMeta(me, is_signer=True, is_writable=False),
+        ]))
+        ixs.append(Instruction(prog, bytes([9]), [
+            AccountMeta(acc, is_signer=False, is_writable=True),
+            AccountMeta(me, is_signer=False, is_writable=True),
+            AccountMeta(me, is_signer=True, is_writable=False),
+        ]))
+    message = MessageV0.try_compile(me, ixs, [], Hash.from_string(blockhash))
+    return bytes(VersionedTransaction(message, [kp]))
