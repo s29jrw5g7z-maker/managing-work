@@ -193,7 +193,7 @@ async def poll_once(now: float | None = None) -> list[tuple[str, dict]]:
             hits += [(address, b) for b in bought]
             sells += [(address, s) for s in sold]
         except Exception as exc:  # noqa: BLE001  one wallet failing never stops the rest
-            logger.info("copywatch %s…%s: %s", address[:4], address[-4:], type(exc).__name__)
+            logger.info("copywatch %s…%s: %s %s", address[:4], address[-4:], type(exc).__name__, str(exc)[:120])
     if hits or sells:
         await _symbols([m["mint"] for _, m in hits + sells])
     hits = [(a, b) for a, b in hits if b["sol"] >= COPY_MIN_SOL]

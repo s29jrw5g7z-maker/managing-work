@@ -479,7 +479,9 @@ function render(st){
     const d=el("div","ag"); d.style.setProperty("--c",COLORS[i]);
     const n=el("div","n"); n.appendChild(el("span",null,a.agent)); n.appendChild(el("span",null,a.load+"%")); d.appendChild(n);
     d.appendChild(el("div","ro",a.role+" · "+a.hour_checked+" deze uur"));
-    d.appendChild(el("div","no",a.last_note));
+    const note=el("div","no",a.last_note);
+    if(/fout|niet te lezen|onbereikbaar/i.test(a.last_note||"")) note.style.color="#ff9a3c";  // data problem, not a real 0
+    d.appendChild(note);
     const vt=el("span","vt "+(a.last_vote||""), a.last_vote==="yes"?"JA":(a.last_vote==="no"?"NEE":(a.last_vote?"ONTHOUDT":"WACHT")));
     d.appendChild(vt);
     const bar=el("div","bar"), fill=el("i"); fill.style.width=Math.max(2,a.load)+"%"; bar.appendChild(fill); d.appendChild(bar);
@@ -511,7 +513,11 @@ function render(st){
 
   const fd=$("feed"); clear(fd);
   if(!st.feed.length) fd.appendChild(el("div","empty","Nog geen activiteit"));
-  renderCopyWallets(st.copy_wallets||[]);
+  st.feed.slice(0,12).forEach(f=>{ const r=el("div","lr "+(f.kind==="kill"?"bad":"info"));
+    r.appendChild(el("div","ic",String(f.kind||"").slice(0,4).toUpperCase()));
+    const tx=el("div","tx"); tx.appendChild(el("b",null,f.text||"")); r.appendChild(tx);
+    r.appendChild(el("time",null,new Date(f.ts*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})));
+    fd.appendChild(r); });
   renderCallouts(st.callouts||[]);
 
   const spd=st.speed||{}; $("sp-hour").textContent=spd.checked_hour||0; $("sp-queue").textContent=spd.queue||0;
@@ -561,15 +567,28 @@ function render(st){
   tradeAlert(st.ticker||[], Number(st.buys_total||0));
 }
 
-let paused=false;
+let paused=false, busy=false, lastOk=0, timer=null;
+const EVERY=3000;
+function offline(msg){ $("sub").textContent=msg; $("pulse").className="pulse off"; }
+// One request at a time: the next refresh starts 3 s after the previous one ended, so a slow
+// answer never piles requests up; a hidden tab (phone locked) stops polling until it is back.
 async function tick(){
+  if(busy) return; busy=true; clearTimeout(timer);
   try{
-    const r=await fetch("/api/state",{cache:"no-store",credentials:"same-origin"});
+    let r;
+    try{ r=await fetch("/api/state",{cache:"no-store",credentials:"same-origin"}); }
+    catch(e){ offline("geen verbinding"+(lastOk?" · laatste update "+ago(lastOk,Date.now()/1000)+" geleden":"")); return; }
     if(r.status===401){ location.reload(); return; }
-    if(r.ok){ const st=await r.json(); render(st); controls(st); }
-    else { $("sub").textContent="geen verbinding"; $("pulse").className="pulse off"; }
-  }catch(e){ $("sub").textContent="geen verbinding"; $("pulse").className="pulse off"; }
+    if(!r.ok){ const j=await r.json().catch(()=>null); offline("serverfout"+(j&&j.error?": "+j.error:" ("+r.status+")")); return; }
+    const st=await r.json();
+    try{ render(st); controls(st); lastOk=Date.now()/1000; }
+    catch(e){ console.error(e); offline("weergavefout: "+(e&&e.message||e)); }
+  } finally {
+    busy=false;
+    if(!document.hidden) timer=setTimeout(tick, EVERY);
+  }
 }
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) tick(); else clearTimeout(timer); });
 function controls(st){
   paused=!!st.paused;
   const p=$("b-pause"); p.textContent=paused?"Hervat":"Pauze"; p.className="btn"+(paused?" on":"");
@@ -651,15 +670,17 @@ $("co-copy").onclick=async()=>{
   try{ await navigator.clipboard.writeText(t.value); toast("Gekopieerd"); }
   catch(e){ t.select(); document.execCommand("copy"); toast("Gekopieerd"); }
 };
-$("b-pause").onclick=async()=>{ await post("/api/pause",{on:!paused}); toast(paused?"Hervat":"Gepauzeerd"); tick(); };
+$("b-pause").onclick=async()=>{ const r=await post("/api/pause",{on:!paused}).catch(()=>null);
+  toast(r?(paused?"Hervat":"Gepauzeerd"):"Mislukt: geen verbinding met de bot"); tick(); };
 $("b-flat").onclick=async()=>{
   if(!confirm("Alle open posities nu verkopen?")) return;
-  await post("/api/flatten"); toast("Alles verkopen gevraagd"); tick();
+  const r=await post("/api/flatten").catch(()=>null);
+  toast(r?"Alles verkopen gevraagd":"Mislukt: geen verbinding met de bot, probeer opnieuw"); tick();
 };
 $("b-conn").onclick=()=>$("conn").classList.add("on");
 $("b-recap").onclick=()=>$("recap").classList.add("on");
 document.querySelectorAll(".sheet").forEach(s=>s.addEventListener("click",e=>{ if(e.target===s||e.target.hasAttribute("data-close")) s.classList.remove("on"); }));
-tick(); setInterval(tick, 3000);
+tick();
 </script>
 </body>
 </html>

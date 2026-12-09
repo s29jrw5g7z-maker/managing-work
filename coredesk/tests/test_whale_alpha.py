@@ -109,7 +109,7 @@ def test_errors_abstain_and_never_leak_key(good, monkeypatch, caplog, resp):
     c = dataclasses.replace(good, pool_address="POOLX")
     v = {x["agent"]: x for x in asyncio.run(agents.run_all(c, {}))}
     assert v["ALPHA"]["vote"] == v["WHALE"]["vote"] == "abstain"
-    assert v["ALPHA"]["note"] == "Helius fout"
+    assert v["ALPHA"]["note"].startswith("Helius fout") and "SECRET" not in v["ALPHA"]["note"]
     assert seen["body"]["address"] == "POOLX" and seen["params"] == {"api-key": "SECRET"}
     assert "SECRET" not in caplog.text
     with pytest.raises(helius.HeliusError) as e:

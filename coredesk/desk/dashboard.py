@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,6 +23,9 @@ from urllib.parse import parse_qs, urlparse
 
 from . import agents, callout, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, wallethist, walletbal, risk
 from .config import CONFIG, on_railway
+from .infra import health
+
+logger = logging.getLogger("desk.dashboard")
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -53,7 +58,8 @@ def connections() -> list[dict]:
         {"name": "Jupiter API key", "ok": bool(CONFIG.jupiter_api_key), "note": "nodig voor live, sneller quoten"},
         {"name": "Burner wallet (SOLANA_PRIVATE_KEY)", "ok": bool(CONFIG.solana_private_key),
          "note": "alleen voor live, nooit in chat"},
-        {"name": "Copy-wallets (COPY)", "ok": copy_n > 0, "note": f"{copy_n} wallets in config/copy_wallets.txt"},
+        {"name": "Copy-wallets (COPY)", "ok": copy_n > 0,
+         "note": f"{copy_n} wallets gevolgd (lijst onder 'Wallets die COPY kopieert')"},
         {"name": "Helius Parsed Events (ALPHA, WHALE)", "ok": bool(helius.api_key()),
          "note": "gekoppeld via je Helius-key, 10 credits per coin" if helius.api_key()
          else "nodig: Helius-RPC-URL of HELIUS_API_KEY, anders onthouden ALPHA en WHALE zich"},
@@ -62,7 +68,9 @@ def connections() -> list[dict]:
          "note": "nodig als je dit op je telefoon opent"},
         {"name": "Transactie-melding (in dit dashboard)", "ok": True,
          "note": "grote kaart bovenaan bij elke koop en verkoop, 'Eerste transactie!' bij de eerste"},
-    ] + ([{"name": "Railway-volume (opslag)", "ok": bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),
+    ] + [{"name": f"Live: {h['name']}", "ok": h["healthy"],
+          "note": (f"{h['ok_n']} ok, {h['fail_n']} fouten in 10 min" + (f"; laatste: {h['last_error']}" if h["last_error"] else ""))}
+         for h in health.view()] + ([{"name": "Railway-volume (opslag)", "ok": bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),
             "note": "gekoppeld" if os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
             else "nodig: zonder volume zijn je trades weg na elke herstart"}] if on_railway() else [])
 
@@ -165,6 +173,19 @@ def today_summary(exits: list, now: float | None = None) -> dict:
     return {"trades": len(day), "pnl_sol": round(sum(pnl), 6), "wins": sum(1 for p in pnl if p > 0),
             "losses": sum(1 for p in pnl if p <= 0),
             "best": {"symbol": best["symbol"], "pnl_pct": best["pnl_pct"]} if best and (best["pnl_pct"] or 0) > 0 else None}
+
+
+STATE_TTL = 1.5                 # several open tabs share one build (it reads the whole day from SQLite)
+_state_lock = threading.Lock()
+_state_cache: dict = {"at": 0.0, "body": b""}
+
+
+def cached_state() -> bytes:
+    with _state_lock:
+        if time.monotonic() - _state_cache["at"] >= STATE_TTL or not _state_cache["body"]:
+            _state_cache["body"] = json.dumps(build_state(), default=str).encode()
+            _state_cache["at"] = time.monotonic()
+        return _state_cache["body"]
 
 
 def build_state() -> dict:
@@ -431,9 +452,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/state":
             try:
-                self._send(200, json.dumps(build_state(), default=str).encode(), "application/json")
+                self._send(200, cached_state(), "application/json")
             except Exception as exc:  # noqa: BLE001
-                self._send(500, json.dumps({"error": type(exc).__name__}).encode(), "application/json")
+                # Logged with the stack, so a broken dashboard is visible in Railway's logs
+                # instead of only "geen verbinding" on the phone (2026-12-09 audit).
+                logger.exception("dashboard state failed")
+                self._send(500, json.dumps({"error": f"{type(exc).__name__}: {str(exc)[:120]}"}).encode(),
+                           "application/json")
         elif path == "/api/callout":
             from . import callout
             d = callout.draft((query.get("mint") or [""])[0])
@@ -447,7 +472,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         with tracing.server_span("POST", urlparse(self.path).path, self.headers):
-            self._do_POST()
+            try:
+                self._do_POST()
+            finally:
+                _state_cache["at"] = 0.0   # pause, flatten or a wallet change shows on the next refresh
 
     def _do_POST(self):
         path = urlparse(self.path).path

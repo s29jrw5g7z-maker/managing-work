@@ -16,7 +16,7 @@ from pathlib import Path
 from . import db, jupiter, rpc
 from .candidate import Candidate
 from .config import CONFIG
-from .infra import http
+from .infra import health, http
 from .sources import geckoterminal, rugcheck
 
 logger = logging.getLogger("desk.guard")
@@ -243,7 +243,10 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     try:
         report = await rugcheck.get_report(c.mint)
     except Exception as exc:  # noqa: BLE001
-        raise Reject("rugcheck_unavailable", f"{type(exc).__name__}: {exc}".splitlines()[0][:200]) from exc
+        detail = f"{type(exc).__name__}: {exc}".splitlines()[0][:200]
+        health.fail("RugCheck (HOLD, DEV)", detail)
+        raise Reject("rugcheck_unavailable", detail) from exc
+    health.ok("RugCheck (HOLD, DEV)")
     if report.get("rugged"):
         raise Reject("rugged", "RugCheck marks this token as rugged")
     markets = report.get("markets") or []
@@ -258,7 +261,12 @@ async def check(c: Candidate, steps: list[str]) -> dict:
 
     # 4. Holders (every pool and its vaults excluded by owner).
     exclude = pool_accounts(report, c.pool_address)
-    holders = await rpc.get_largest_holders(c.mint, exclude_owners=exclude)
+    try:
+        holders = await rpc.get_largest_holders(c.mint, exclude_owners=exclude)
+    except Exception as exc:
+        health.fail("RPC houders (HOLD)", f"{type(exc).__name__}: {exc}".splitlines()[0][:160])
+        raise
+    health.ok("RPC houders (HOLD)")
     if not holders:
         raise Reject("holders_unknown", "RPC returned no holders outside the pools")
     largest = float(holders[0]["amount"]) / supply * 100

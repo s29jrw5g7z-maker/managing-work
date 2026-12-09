@@ -11,7 +11,7 @@ import time
 from . import helius, rpc, scout
 from .candidate import Candidate
 from .config import CONFIG
-from .infra import http
+from .infra import health, http
 
 logger = logging.getLogger("desk.agents")
 
@@ -82,9 +82,11 @@ async def swap_flow(c: Candidate) -> tuple[helius.Flow | None, str]:
     try:
         rows = await helius.pool_history(c.pool_address, CONFIG.swaps_sample)
     except Exception as exc:  # noqa: BLE001  no data is not a yes
-        logger.info("swap history failed for %s: %s", c.symbol, exc if isinstance(exc, helius.HeliusError)
-                    else type(exc).__name__)
-        return None, "Helius fout"
+        msg = str(exc) if isinstance(exc, helius.HeliusError) else type(exc).__name__
+        logger.info("swap history failed for %s: %s", c.symbol, msg)
+        health.fail("Helius swaps (ALPHA, WHALE)", msg)
+        return None, f"Helius fout ({msg.rsplit(': ', 1)[-1]})"
+    health.ok("Helius swaps (ALPHA, WHALE)")
     return helius.flow_from(rows, c.mint), ""
 
 
@@ -153,6 +155,9 @@ async def copy(c: Candidate) -> dict:
         first = next(x for x in lists if isinstance(x, BaseException))
         logger.info("COPY: %d/%d wallets unreadable: %s %s", failed, len(watched), type(first).__name__,
                     str(first)[:160])
+        health.fail("RPC wallet-check (COPY)", f"{failed}/{len(watched)} wallets: {str(first)[:120]}")
+    else:
+        health.ok("RPC wallet-check (COPY)")
     if failed == len(watched):
         return vote("COPY", "abstain", f"RPC fout: geen van de {len(watched)} wallets te lezen")
     holders = [w for w, m in zip(watched, lists) if not isinstance(m, BaseException) and c.mint in m]
