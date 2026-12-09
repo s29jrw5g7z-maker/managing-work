@@ -103,3 +103,20 @@ def test_wallet_goal_message_once(monkeypatch, tmp_path):
     assert walletbal.check_goal() and "Doel bereikt" in sent[0]
     assert not walletbal.check_goal() and len(sent) == 1   # never twice
     walletbal._state["sol"] = None
+
+
+def test_wallet_value_counts_tokens_like_phantom(monkeypatch):
+    from desk import rpc, solprice, walletbal
+    from desk.sources import dexscreener
+
+    async def accounts(owner):
+        return [{"mint": "LIVE", "ui": 1000.0}, {"mint": "DEAD", "ui": 8497.7}, {"mint": "ZERO", "ui": 0.0}]
+
+    async def pairs(mints, max_age=2.0):
+        return [{"baseToken": {"address": "LIVE"}, "priceUsd": "0.014", "liquidity": {"usd": 90000}}]
+
+    monkeypatch.setattr(rpc, "get_token_accounts", accounts)
+    monkeypatch.setattr(dexscreener, "get_pairs_for_mints", pairs)
+    monkeypatch.setattr(solprice, "usd", lambda now=None: 140.0)
+    value, n = asyncio.run(walletbal.tokens_value_sol("ADDR"))
+    assert n == 2 and abs(value - 0.1) < 1e-9   # 1000 x $0.014 = $14 = 0.1 SOL; the rugged one counts 0

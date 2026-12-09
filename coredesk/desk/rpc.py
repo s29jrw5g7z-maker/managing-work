@@ -278,7 +278,8 @@ async def get_token_accounts(owner: str) -> list[dict]:
             for acc in result.get("value", []):
                 info = acc["account"]["data"]["parsed"]["info"]
                 out.append({"address": acc["pubkey"], "mint": info["mint"],
-                            "amount": int(info["tokenAmount"]["amount"]), "program": program})
+                            "amount": int(info["tokenAmount"]["amount"]), "program": program,
+                            "ui": float(info["tokenAmount"].get("uiAmount") or 0)})
     return out
 
 

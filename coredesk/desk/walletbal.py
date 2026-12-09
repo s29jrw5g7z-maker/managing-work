@@ -21,7 +21,7 @@ LAMPORTS_PER_SOL = 1_000_000_000
 POLL_SECONDS = 45
 STALE_AFTER_SECONDS = 180
 
-_state: dict = {"sol": None, "ts": None, "error": None, "address": None}
+_state: dict = {"sol": None, "ts": None, "error": None, "address": None, "tokens_sol": None, "tokens_n": 0}
 
 
 def _short(address: str) -> str:
@@ -43,6 +43,30 @@ async def refresh() -> None:
         logger.info("wallet balance failed: %s", type(exc).__name__)
         return
     _state.update(sol=lamports / LAMPORTS_PER_SOL, ts=time.time(), error=None, address=_short(address))
+    try:
+        _state["tokens_sol"], _state["tokens_n"] = await tokens_value_sol(address)
+    except Exception as exc:  # noqa: BLE001  keep the last token value; the SOL balance is still right
+        logger.info("token value failed: %s", type(exc).__name__)
+
+
+async def tokens_value_sol(address: str) -> tuple[float, int]:
+    """Every token the wallet holds, at its DexScreener price, in SOL: what Phantom adds to
+    the SOL balance. A token without a market (a rugged leftover) counts as 0, as in Phantom."""
+    from . import solprice
+    from .sources import dexscreener
+    held = [a for a in await rpc.get_token_accounts(address) if a.get("ui", 0) > 0]
+    if not held:
+        return 0.0, 0
+    sol_usd = solprice.usd()
+    if not sol_usd:
+        raise RuntimeError("no SOL price")
+    pairs = await dexscreener.get_pairs_for_mints(sorted({a["mint"] for a in held}), max_age=30.0)
+    usd = 0.0
+    for a in held:
+        best = dexscreener.best_pair_for_mint(pairs, a["mint"])
+        price = float(best["priceUsd"]) if best and best.get("priceUsd") else 0.0
+        usd += a["ui"] * price
+    return usd / sol_usd, len(held)
 
 
 def open_value_sol() -> float:
@@ -64,7 +88,8 @@ def check_goal(now: float | None = None) -> bool:
     goal = CONFIG.wallet_goal_usd
     if sol is None or not usd or goal <= 0:
         return False
-    worth = (sol + open_value_sol()) * usd
+    tokens = _state["tokens_sol"] if _state["tokens_sol"] is not None else open_value_sol()
+    worth = (sol + tokens) * usd
     flag = Path(CONFIG.wallet_goal_flag_path)
     if worth < goal or (flag.exists() and flag.read_text().strip() == f"{goal:.0f}"):
         return False
@@ -102,6 +127,9 @@ def view(desk_balance_sol: float, now: float | None = None) -> dict:
         "enabled": True,
         "ok": fresh and _state["error"] is None,
         "sol": sol,
+        # SOL plus every token in the wallet at market price: the number Phantom shows.
+        "tokens_sol": _state["tokens_sol"], "tokens_n": _state["tokens_n"],
+        "value_sol": None if sol is None else sol + (_state["tokens_sol"] or 0.0),
         "address": _state["address"],
         "age_s": age,
         "error": _state["error"],

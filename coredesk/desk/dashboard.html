@@ -426,30 +426,45 @@ function render(st){
   // the desk's own bookkeeping only when there is no wallet reading (paper mode).
   const w0=st.wallet||{}, real=w0.enabled&&w0.sol!=null;
   const eur=st.sol_eur?Number(st.sol_eur):null, px=eur||(st.sol_usd?Number(st.sol_usd):null), cur=eur?"€":"$";
-  const bal=real?Number(w0.sol)+Number(st.open_value_sol||0):Number(st.balance), d=bal-Number(st.stack);
-  roll("bal", bal, v=>{ $("bal").textContent=v.toFixed(4)+" SOL"+(px?` · 1 SOL = ${cur}${px.toFixed(2)}`:"")+(real?" · echte wallet":""); });
+  // Live: SOL plus every token in the wallet at market price (what Phantom shows).
+  const bal=real?(w0.value_sol!=null?Number(w0.value_sol):Number(w0.sol)+Number(st.open_value_sol||0)):Number(st.balance);
+  const tok=real&&w0.tokens_n?` · ${w0.tokens_n} token${w0.tokens_n>1?"s":""} ${Number(w0.tokens_sol||0).toFixed(4)} SOL`:"";
+  roll("bal", bal, v=>{ $("bal").textContent=v.toFixed(4)+" SOL"+(px?` · 1 SOL = ${cur}${px.toFixed(2)}`:"")+(real?" · echte wallet"+tok:""); });
   if(px) roll("usd", bal*px, v=>{ const [i,f]=v.toFixed(2).split("."); const u=$("usd"); clear(u);
     u.appendChild(document.createTextNode(cur+Number(i).toLocaleString("nl-NL"))); u.appendChild(el("small",null,","+f)); });
   else $("usd").textContent=bal.toFixed(4)+" SOL";
   $("bal").hidden=!px;
-  const dl=$("delta"), pct=st.stack?d/Number(st.stack)*100:0;
-  dl.className="delta"+(d<0?" neg":"");
-  dl.textContent=(d<0?"▼ ":"▲ ")+(px?(d<0?"-":"+")+cur+Math.abs(d*px).toFixed(2):(d<0?"":"+")+d.toFixed(4)+" SOL")
-    +` (${pct>=0?"+":""}${pct.toFixed(1)}%) sinds start ${st.stack} SOL`;
+  const dl=$("delta"), m=$("mult");
+  if(real){
+    // The real wallet has no "start 0.7 SOL" (that is only the stake setting): show what trading
+    // did to it in the last 24 hours, straight from the chain, deposits and withdrawals left out.
+    const h=st.wallet_hist||{}, d=Number(h.trades_24h||0), pct=bal?d/(bal-d)*100:0;
+    dl.className="delta"+(d<0?" neg":"");
+    dl.textContent=(d<0?"▼ ":"▲ ")+(px?(d<0?"-":"+")+cur+Math.abs(d*px).toFixed(2):(d<0?"":"+")+d.toFixed(4)+" SOL")
+      +` (${pct>=0?"+":""}${pct.toFixed(1)}%) uit trades, laatste 24 uur`;
+    m.hidden=true;
+  } else {
+    const d=bal-Number(st.stack), pct=st.stack?d/Number(st.stack)*100:0;
+    dl.className="delta"+(d<0?" neg":"");
+    dl.textContent=(d<0?"▼ ":"▲ ")+(px?(d<0?"-":"+")+cur+Math.abs(d*px).toFixed(2):(d<0?"":"+")+d.toFixed(4)+" SOL")
+      +` (${pct>=0?"+":""}${pct.toFixed(1)}%) sinds start ${st.stack} SOL (papier)`;
+    m.hidden=false; m.textContent=Number(st.multiple).toFixed(2)+"x"; m.className="mult"+(st.multiple<1?" neg":"");
+  }
   renderBurner(st.wallet_hist||{}, st.now, px, cur);
   liveLog(st.log||[]);
-  const m=$("mult"); m.textContent=Number(st.multiple).toFixed(2)+"x"; m.className="mult"+(st.multiple<1?" neg":"");
   const td=st.today||{}, tdn=$("today");
   if(td.trades){ tdn.textContent=`Vandaag: ${td.pnl_sol>=0?"+":""}${Number(td.pnl_sol).toFixed(4)} SOL · ${td.wins}W/${td.losses}L`+(td.best?` · beste ${sym(td.best.symbol)} ${td.best.pnl_pct>0?"+":""}${Number(td.best.pnl_pct).toFixed(1)}%`:"");
     tdn.className="today "+(td.pnl_sol>=0?"up":"down"); }
   else { tdn.textContent="Vandaag nog geen trades"; tdn.className="today"; }
-  $("balsub").textContent=`start ${st.stack} SOL · ${sol(st.balance-st.stack)} SOL · ${st.wins}W/${st.losses}L · na geschatte kosten`;
+  $("balsub").textContent=real
+    ? `Bot-boekhouding alle trades: ${sol(st.balance-st.stack)} SOL · ${st.wins}W/${st.losses}L (na geschatte kosten)`
+    : `start ${st.stack} SOL · ${sol(st.balance-st.stack)} SOL · ${st.wins}W/${st.losses}L · na geschatte kosten`;
   const w=st.wallet||{}, ws=$("walsub");
   ws.hidden=!w.enabled;
   if(w.enabled){
     if(w.sol==null) ws.textContent="Wallet: saldo nog niet opgehaald";
     else roll("wal", Number(w.sol), v=>{ ws.textContent =
-      `Wallet ${w.address||""}: ${v.toFixed(4)} SOL${w.ok?"":" (verouderd)"} · verschil met desk ${sol(Number(w.sol)-Number(st.balance))} SOL (fees, rent, reserve ${w.reserve_sol})`; });
+      `Wallet ${w.address||""}: ${v.toFixed(4)} SOL op de chain${w.tokens_n?` + ${w.tokens_n} token${w.tokens_n>1?"s":""}`:""}${w.ok?"":" (verouderd)"} · bot houdt ${w.reserve_sol} SOL apart voor fees`; });
   }
   chart(st.curve);
   $("s-scan").textContent=st.scanned; $("s-sig").textContent=st.passed; $("s-tr").textContent=st.trades; $("s-wl").textContent=st.wins+"/"+st.losses;

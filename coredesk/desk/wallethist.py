@@ -108,6 +108,9 @@ async def hist_loop() -> None:
         await asyncio.sleep(POLL_SECONDS)
 
 
+TRADE_KINDS = ("buy", "sell", "refund", "failed")
+
+
 def view() -> dict:
     if not walletbal.enabled():
         return {"enabled": False, "txs": []}
@@ -115,5 +118,7 @@ def view() -> dict:
     last24 = [t for t in _state["txs"] if t["ts"] >= day]
     return {"enabled": True, "error": _state["error"], "ts": _state["ts"],
             "net_24h": round(sum(t["sol"] for t in last24), 6), "n_24h": len(last24),
+            # trading only: buys, sells, rent refunds and failed-tx fees; deposits/withdrawals left out
+            "trades_24h": round(sum(t["sol"] for t in last24 if t["kind"] in TRADE_KINDS), 6),
             "txs": [{"ts": t["ts"], "kind": t["kind"], "sol": round(t["sol"], 6),
                      "symbol": t["symbol"], "mint": t["mint"], "sig": t["sig"]} for t in _state["txs"][:25]]}
