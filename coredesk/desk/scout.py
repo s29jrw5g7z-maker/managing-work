@@ -96,6 +96,9 @@ def in_window(c: Candidate) -> bool:
     return mc is not None and CONFIG.min_market_cap_usd <= mc <= CONFIG.max_market_cap_usd
 
 
+_copy_told: dict[str, float] = {}
+
+
 async def enrich(mints: list[str], source: str) -> list[Candidate]:
     if not mints:
         return []
@@ -117,6 +120,13 @@ async def enrich(mints: list[str], source: str) -> list[Candidate]:
                         cand.liquidity_usd, cand.to_snapshot())
         if in_window(cand):
             out.append(cand)
+        elif source == COPY_SOURCE and now - _copy_told.get(mint, 0.0) >= CONFIG.reject_cooldown_seconds:
+            _copy_told[mint] = now  # say once why a copied coin is not checked (yet)
+            age, mc = cand.age_seconds, cand.market_cap_usd
+            why = ("te jong, opnieuw over 5 min" if age is not None and age < CONFIG.min_age_seconds
+                   else f"marktwaarde ${mc:,.0f} buiten ${CONFIG.min_market_cap_usd:,.0f}-${CONFIG.max_market_cap_usd:,.0f}"
+                   if mc is not None else "geen marktwaarde")
+            db.log_event("copy", f"${cand.symbol or mint[:6]} niet gekocht: {why}", mint, cand.symbol, {"why": why})
     return out
 
 
@@ -142,8 +152,14 @@ def _created_ts(pool: dict, now: float) -> float:
     return now
 
 
+COPY_SOURCE = "copy_wallet"   # a followed wallet just bought it: checked before anything else
+
+
 def add_pending(mint: str, source: str, first_seen: float) -> None:
     if mint in PENDING:
+        if source == COPY_SOURCE and PENDING_SOURCE.get(mint) != COPY_SOURCE:
+            PENDING[mint] = [min(PENDING[mint][0], first_seen), 0.0]   # due now, first in line
+            PENDING_SOURCE[mint] = source
         return
     PENDING[mint] = [first_seen, 0.0]
     PENDING_SOURCE[mint] = source
@@ -283,7 +299,7 @@ def due_migrations(now: float, max_items: int = DUE_PER_PASS) -> list[str]:
             PENDING_SOURCE.pop(mint, None)
     due = [m for m, (first, last) in PENDING.items()
            if now - first >= CONFIG.min_age_seconds and now - last >= PENDING_RECHECK_SECONDS]
-    due.sort(key=lambda m: PENDING[m][1])
+    due.sort(key=lambda m: (PENDING_SOURCE.get(m) != COPY_SOURCE, PENDING[m][1]))
     return due[:max_items]
 
 

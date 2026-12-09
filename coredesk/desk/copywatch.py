@@ -25,7 +25,7 @@ WATCH_EVERY_SECONDS = 20
 SIGS_PER_WALLET = 10
 FRESH_BUY_SECONDS = 15 * 60     # older buys are history, not a signal
 KEEP_BUYS = 20
-COPY = "copy_wallet"
+COPY = scout.COPY_SOURCE
 
 # address -> {"seen": [signature, ...], "buys": [{"ts","mint","sol"}], "sells": [{"ts","mint"}]}
 STATE: dict[str, dict] = {}

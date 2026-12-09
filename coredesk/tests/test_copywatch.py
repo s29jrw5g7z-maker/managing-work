@@ -124,3 +124,16 @@ def test_risk_sells_when_the_copied_wallet_sells(monkeypatch, watched):
     monkeypatch.setattr(risk, "_fetch_prices", prices)
     actions = asyncio.run(risk.check_all())
     assert [a["reason"] for a in actions] == ["copy_exit"]
+
+
+def test_copied_coins_jump_the_queue(watched):
+    now = time.time()
+    old = now - 2 * CONFIG.min_age_seconds
+    for i in range(5):
+        scout.add_pending(f"Other{i}", "new_pool", old)
+    scout.add_pending("Already", "new_pool", old)
+    scout.PENDING["Already"][1] = now - 400            # checked before, due again
+    scout.add_pending(MEME, copywatch.COPY, now - CONFIG.min_age_seconds)
+    scout.add_pending("Already", copywatch.COPY, now - CONFIG.min_age_seconds)  # a wallet bought a waiting coin
+    due = scout.due_migrations(now, max_items=3)
+    assert set(due[:2]) == {MEME, "Already"}
