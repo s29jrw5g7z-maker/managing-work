@@ -65,6 +65,9 @@ async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int
     raise ExecutionRejected(f"live execute returned status={status}")
 
 
+EXIT_RETRY_SLIPPAGE_BPS = 1500  # second try of an exit: up to 15% slippage
+
+
 async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str) -> dict:
     if not CONFIG.live_trading:
         db.log_order(mint, "sell", "paper", size_sol, price_usd, CONFIG.slippage_bps, None, "simulated",
@@ -85,14 +88,25 @@ async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str)
         db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
                      {"reason": reason, "error": "no token balance"})
         return {"status": "rejected", "price_usd": price_usd}
-    order = await jupiter.get_order(mint, jupiter.SOL_MINT, amount, taker, CONFIG.slippage_bps)
-    if not order.get("transaction"):
-        msg = order.get("errorMessage") or order.get("error") or "geen transactie"
-        db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
-                     {"reason": reason, "jupiter": msg})
-        return {"status": f"Jupiter: {msg}", "price_usd": price_usd}
-    signed = jupiter.encode_signed_tx(wallet.sign_versioned_tx(jupiter.decode_unsigned_tx(order)))
-    result = await jupiter.execute_signed(signed, order["requestId"])
-    db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, result.get("signature"),
-                 result.get("status", "unknown"), {**result, "reason": reason})
+    # An exit must get out: when the first try fails (price moved past the
+    # slippage), ask a fresh quote at once with room for a falling price instead
+    # of waiting a whole risk cycle while it drops further.
+    result: dict = {}
+    for slippage in (CONFIG.slippage_bps, max(CONFIG.slippage_bps, EXIT_RETRY_SLIPPAGE_BPS)):
+        order = await jupiter.get_order(mint, jupiter.SOL_MINT, amount, taker, slippage)
+        if not order.get("transaction"):
+            msg = order.get("errorMessage") or order.get("error") or "geen transactie"
+            db.log_order(mint, "sell", "live", size_sol, price_usd, slippage, None, "rejected",
+                         {"reason": reason, "jupiter": msg})
+            result = {"status": f"Jupiter: {msg}"}
+            continue
+        signed = jupiter.encode_signed_tx(wallet.sign_versioned_tx(jupiter.decode_unsigned_tx(order)))
+        result = await jupiter.execute_signed(signed, order["requestId"])
+        db.log_order(mint, "sell", "live", size_sol, price_usd, slippage, result.get("signature"),
+                     result.get("status", "unknown"), {**result, "reason": reason})
+        if result.get("status") in ("Success", "filled"):
+            break
+        amount = await rpc.get_token_balance_raw(taker, mint)  # a failed swap leaves the tokens; re-read anyway
+        if amount <= 0:
+            break
     return {"status": result.get("status", "unknown"), "price_usd": price_usd, "tx_sig": result.get("signature")}

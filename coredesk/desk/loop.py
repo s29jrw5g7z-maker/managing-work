@@ -54,6 +54,21 @@ HARD_RULES = {"mint_authority_live", "freeze_authority_live", "unknown_token_pro
               "rugged", "known_rug_deployer", "creator_split", "creator_unknown"}
 
 
+REENTRY_AFTER_LOSS_SECONDS = 4 * 3600  # sold at a loss: leave the coin alone for 4 hours
+REENTRY_AFTER_WIN_SECONDS = 3600       # sold at a profit: no chasing it straight back in
+
+
+def recently_exited(mint: str, now: float | None = None) -> bool:
+    """No rebuy right after an exit (on 2026-12-09 BITCAT was bought three times in
+    20 minutes, once straight after a stop-loss)."""
+    last = db.last_exit(mint)
+    if last is None:
+        return False
+    now = time.time() if now is None else now
+    wait = REENTRY_AFTER_WIN_SECONDS if (last[1] or 0) > 0 else REENTRY_AFTER_LOSS_SECONDS
+    return now - last[0] < wait
+
+
 def cooldown_for(outcome: str, reason: str) -> float:
     """How long a coin is left alone after the guard decided on it."""
     if outcome == "error":
@@ -68,7 +83,7 @@ def cooldown_for(outcome: str, reason: str) -> float:
 
 
 def skip(mint: str) -> bool:
-    if db.has_open_position(mint):
+    if db.has_open_position(mint) or recently_exited(mint):
         return True
     last = db.last_guard_decision(mint)
     return last is not None and time.time() - last[0] < cooldown_for(last[1], last[2])
@@ -120,13 +135,14 @@ async def evaluate(c: Candidate, dry_run: bool = False) -> dict:
         return {"mint": c.mint, "symbol": c.symbol, "outcome": "would_buy", "votes": votes}
 
     async with _buy_lock:
-        blocked = "al open" if db.has_open_position(c.mint) else kill_switch()
+        blocked = "al open" if db.has_open_position(c.mint) else (
+            "net verkocht" if recently_exited(c.mint) else kill_switch())
         if blocked:
             db.log_decision(c.mint, "executor", "reject", reason=blocked)
             steps.append(f"Kill switch: {blocked}")
             _card(c, steps, "blocked", votes)
             db.log_event("kill", f"Koop ${c.symbol} geblokkeerd: {blocked}", c.mint, c.symbol)
-            if blocked != "al open":
+            if blocked not in ("al open", "net verkocht"):
                 alerts.notify(f"Kill switch: {blocked}. Geen nieuwe buys, exits lopen door.", key=f"kill:{blocked}",
                               every_seconds=3600)
             return {"mint": c.mint, "symbol": c.symbol, "outcome": "blocked", "why": blocked}

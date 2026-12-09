@@ -204,6 +204,13 @@ def log_exit(mint, symbol, reason, exit_price_usd, pnl_pct, mode=None, size_sol=
              costs_sol, net_pnl_sol))
 
 
+def last_exit(mint: str) -> tuple[float, float | None] | None:
+    """(ts, pnl_pct) of the newest exit of this mint, or None."""
+    with connect() as conn:
+        row = conn.execute("SELECT ts, pnl_pct FROM exits WHERE mint=? ORDER BY ts DESC LIMIT 1", (mint,)).fetchone()
+        return (row[0], row[1]) if row else None
+
+
 def has_open_position(mint: str) -> bool:
     with connect() as conn:
         return conn.execute("SELECT 1 FROM positions WHERE mint=? AND status='open'", (mint,)).fetchone() is not None

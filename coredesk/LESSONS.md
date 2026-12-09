@@ -10,6 +10,9 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 - **Near-misses were dropped.** Coins just short on liquidity or volume, and coins that passed every safety check but got no agent majority, were never looked at again. Now they are rechecked: soft rejects after 5 minutes, no-buys after 90 seconds, for at most 2 hours. Every recheck runs the full guard.
 - **The burner wallet was also used by hand** (0.1 SOL Jupiter trades). That muddies the desk balance against the wallet. Use a separate wallet for manual trades.
 - **ALPHA and WHALE saw almost no swaps** ($RUMORS: 1 swap counted while it had 39k trades a day). Swaps paid in native SOL (PumpSwap, most bots) were skipped because only wSOL transfers counted. `helius._side` now also reads nativeTransfers and the payer's balance change (2026-12-09).
+- **First live trades (2026-12-09 night): BITCAT was bought three times in 20 minutes**, once straight after a stop-loss. There was no re-entry block. Now a coin sold at a loss is left alone for 4 hours, one sold at a profit for 1 hour (`loop.recently_exited`).
+- **A live sell came back "Failed"** (price moved past 3% slippage) and only retried a full risk cycle later, while the price kept falling. `executor.sell` now asks a fresh quote at once with up to 15% slippage (`EXIT_RETRY_SLIPPAGE_BPS`).
+- **The -6% stop realised -9.3%** on BITCAT: prices come from DexScreener with some lag and the sell fills at whatever is left. Known gap, see SAFETY.md.
 - **Two Claude sessions push to the same branch.** Always `git fetch` and merge before pushing, run the tests, then pin Railway to the merged commit.
 
 ## Went right
