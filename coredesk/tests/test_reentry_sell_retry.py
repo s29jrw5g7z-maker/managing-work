@@ -85,3 +85,54 @@ def test_two_losses_in_a_day_block_the_coin_for_24_hours():
     assert loop.recently_exited("Bitcat", now + 5 * 3600)     # past the 4-hour loss pause, still blocked
     assert not loop.recently_exited("Bitcat", now + 25 * 3600)
     assert loop.cooldown_for("reject", "chasing_pump") == loop.SOFT_RETRY_SECONDS
+
+
+def test_empty_wallet_sell_says_no_balance(monkeypatch):
+    db.init_db()
+    monkeypatch.setattr(executor, "CONFIG", SimpleNamespace(
+        live_trading=True, slippage_bps=300, require_live_prerequisites=lambda: []))
+
+    async def balance(owner, mint):
+        return 0
+    monkeypatch.setattr(rpc, "get_token_balance_raw", balance)
+    monkeypatch.setattr(wallet, "public_key", lambda: "Me")
+    assert asyncio.run(executor.sell("M", 0.1, 1.0, "stop_loss"))["status"] == executor.NO_BALANCE
+
+
+def test_position_without_tokens_is_closed_after_three_empty_sells(monkeypatch):
+    # 2026-12-09: XDC NET's tokens had left the wallet, the bot kept it open and
+    # tried to sell it every 3 s ("failed (rejected)") for over an hour.
+    from desk import risk
+    db.init_db()
+    db.open_position("GoneMint", "GONE", 1.0, 0.14, mode="live")
+    with db.connect() as conn:
+        conn.execute("UPDATE positions SET entry_ts=? WHERE mint='GoneMint'", (time.time() - 3600,))
+    risk._empty_reads.clear()
+
+    async def empty(mint, size, price, reason):
+        return {"status": executor.NO_BALANCE, "price_usd": price}
+    monkeypatch.setattr(risk.executor, "sell", empty)
+    for _ in range(risk.EMPTY_READS_TO_CLOSE - 1):
+        pos = [p for p in db.open_positions() if p["mint"] == "GoneMint"][0]
+        assert asyncio.run(risk._sell_and_close(pos, "stop_loss", 0.9, -10.0)) is None
+        assert any(p["mint"] == "GoneMint" for p in db.open_positions())
+    pos = [p for p in db.open_positions() if p["mint"] == "GoneMint"][0]
+    assert asyncio.run(risk._sell_and_close(pos, "stop_loss", 0.9, -10.0)) is None
+    assert not any(p["mint"] == "GoneMint" for p in db.open_positions())
+    with db.connect() as conn:  # unknown result: no exit row, so the totals are not guessed
+        assert conn.execute("SELECT COUNT(*) FROM exits WHERE mint='GoneMint'").fetchone()[0] == 0
+
+
+def test_fresh_buy_reading_empty_is_not_closed(monkeypatch):
+    from desk import risk
+    db.init_db()
+    db.open_position("FreshMint", "FRESH", 1.0, 0.14, mode="live")
+    risk._empty_reads.clear()
+
+    async def empty(mint, size, price, reason):
+        return {"status": executor.NO_BALANCE, "price_usd": price}
+    monkeypatch.setattr(risk.executor, "sell", empty)
+    for _ in range(risk.EMPTY_READS_TO_CLOSE + 2):
+        pos = [p for p in db.open_positions() if p["mint"] == "FreshMint"][0]
+        asyncio.run(risk._sell_and_close(pos, "stop_loss", 0.9, -10.0))
+    assert any(p["mint"] == "FreshMint" for p in db.open_positions())  # RPC may still lag after a buy

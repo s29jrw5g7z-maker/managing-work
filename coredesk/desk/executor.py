@@ -98,6 +98,7 @@ async def _sol_received(result: dict, taker: str) -> float | None:
     return None
 
 
+NO_BALANCE = "no_balance"      # the wallet holds none of the token any more
 EXIT_RETRY_SLIPPAGE_BPS = 1500  # second try of an exit: up to 15% slippage
 
 
@@ -123,7 +124,7 @@ async def sell(mint: str, size_sol: float, price_usd: float | None, reason: str,
     if amount <= 0:
         db.log_order(mint, "sell", "live", size_sol, price_usd, CONFIG.slippage_bps, None, "rejected",
                      {"reason": reason, "error": "no token balance"})
-        return {"status": "rejected", "price_usd": price_usd}
+        return {"status": NO_BALANCE, "price_usd": price_usd}
     # An exit must get out: when the first try fails (price moved past the
     # slippage), ask a fresh quote at once with room for a falling price instead
     # of waiting a whole risk cycle while it drops further.

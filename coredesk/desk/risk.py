@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from . import alerts, copywatch, costs, db, executor, jupiter
 from .config import CONFIG
@@ -92,6 +93,14 @@ def trailing_stop_price(entry: float, peak: float) -> float:
 
 
 SOLD = {"simulated", "Success", "filled"}
+# A live position whose tokens are no longer in the wallet (sold by a sell
+# the bot counted as failed, or gone otherwise) can never be sold again. After
+# this many empty reads in a row, and only for a position older than
+# EMPTY_MIN_AGE_SECONDS (a fresh buy can read as 0 while the RPC lags), it is
+# closed without an exit row, because its real result is unknown.
+EMPTY_READS_TO_CLOSE = 3
+EMPTY_MIN_AGE_SECONDS = 600
+_empty_reads: dict[str, int] = {}
 
 
 async def _take_profit(pos, price: float, pnl_pct: float) -> dict | None:
@@ -115,6 +124,22 @@ async def _take_profit(pos, price: float, pnl_pct: float) -> dict | None:
     return action
 
 
+def _written_off(pos) -> bool:
+    """Counts an empty-wallet sell; closes the position once it is clearly gone."""
+    n = _empty_reads.get(pos["mint"], 0) + 1
+    _empty_reads[pos["mint"]] = n
+    age = time.time() - (pos["entry_ts"] or 0)
+    if n < EMPTY_READS_TO_CLOSE or age < EMPTY_MIN_AGE_SECONDS:
+        return False
+    logger.warning("position %s has no tokens in the wallet after %d tries: closed without an exit", pos["mint"], n)
+    db.close_position(pos["mint"])
+    db.log_event("kill", f"${pos['symbol']} gesloten: geen tokens meer in de wallet (al verkocht of weg); "
+                         f"resultaat staat niet in de telling", pos["mint"], pos["symbol"])
+    _empty_reads.pop(pos["mint"], None)
+    _amounts.pop(pos["mint"], None)
+    return True
+
+
 async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float) -> dict | None:
     """Sells, and only records the exit and closes the position when the sell
     went through. A failed live sell keeps the position open, so the next
@@ -123,6 +148,10 @@ async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float)
         res = await executor.sell(pos["mint"], pos["size_sol"], price, reason)
     except Exception as exc:  # noqa: BLE001
         res = {"status": f"error {type(exc).__name__}"}
+    if res.get("status") == executor.NO_BALANCE and _written_off(pos):
+        return None
+    if res.get("status") != executor.NO_BALANCE:
+        _empty_reads.pop(pos["mint"], None)
     if res.get("status") not in SOLD:
         logger.warning("sell of %s failed (%s), position stays open", pos["mint"], res.get("status"))
         db.log_event("kill", f"Verkoop ${pos['symbol']} mislukt ({res.get('status')}), opnieuw volgende ronde",
