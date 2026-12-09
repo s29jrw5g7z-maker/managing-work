@@ -32,6 +32,7 @@ common_env() {
   export DB_PATH="$RUN/coredesk.db" FLATTEN_FLAG_PATH="$RUN/FLATTEN" PAUSE_FLAG_PATH="$RUN/PAUSE"
   export DASHBOARD_HOST=127.0.0.1 PORT="$PORT" DASHBOARD_TOKEN="$TOKEN" LIVE_TRADING=false
   export ANTHROPIC_API_KEY="" NTFY_TOPIC=""
+  export COPY_WALLETS_USER_PATH="$RUN/copy_wallets_user.txt"
 }
 
 case "${1:-}" in

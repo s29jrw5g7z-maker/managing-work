@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
+from . import agents, copywallets, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -260,6 +260,7 @@ def build_state() -> dict:
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": speed,
         "learn": learn.scorecard(learn_votes, learn_shadows),
+        "copy_wallets": copywallets.entries(),
         "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
@@ -413,6 +414,20 @@ class Handler(BaseHTTPRequestHandler):
                 flag.unlink(missing_ok=True)
                 db.log_event("info", "Hervat vanaf het dashboard")
             self._send(200, json.dumps({"paused": flag.exists()}).encode(), "application/json")
+        elif path == "/api/copy-wallets":
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 2048)) or b"{}")
+            addr = str(body.get("address") or "").strip()
+            if body.get("action") == "remove":
+                ok, err = copywallets.remove(addr), None
+                if ok:
+                    db.log_event("info", f"COPY volgt wallet {addr[:4]}…{addr[-4:]} niet meer")
+            else:
+                err = copywallets.add(addr, str(body.get("label") or ""))
+                ok = err is None
+                if ok:
+                    db.log_event("info", f"COPY volgt nu ook wallet {addr[:4]}…{addr[-4:]}")
+            self._send(200 if ok else 400, json.dumps({"ok": ok, "error": err,
+                                                       "wallets": copywallets.entries()}).encode(), "application/json")
         elif path == "/api/flatten":
             flag = Path(CONFIG.flatten_flag_path)
             flag.parent.mkdir(parents=True, exist_ok=True)

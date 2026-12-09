@@ -14,6 +14,7 @@ os.environ.update({
     "DASHBOARD_HOST": "127.0.0.1",
     "DENYLIST_PATH": os.path.join(_tmp, "denylist.txt"),
     "COPY_WALLETS_PATH": os.path.join(_tmp, "copy_wallets.txt"),
+    "COPY_WALLETS_USER_PATH": os.path.join(_tmp, "copy_wallets_user.txt"),
     "LIVE_TRADING": "false",
     "ANTHROPIC_API_KEY": "",
     "JUPITER_API_KEY": "",

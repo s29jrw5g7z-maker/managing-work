@@ -36,6 +36,18 @@ const [base, token, out] = process.argv.slice(2);
   await p.click('#conn [data-close]');
   await p.click('#b-recap'); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/5-nachtrapport.png` });
   await p.click('#recap [data-close]');
+  // Copy wallets: add one through the form, see it listed, remove it again.
+  const w = 'GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ';
+  await p.fill('#cw-addr', w); await p.fill('#cw-label', 'Test wallet'); await p.click('#cw-add');
+  await p.waitForTimeout(800);
+  if (!(await p.innerText('#cw-list')).includes('Test wallet')) fail('copy wallet not added');
+  await p.locator('#cw-list').scrollIntoViewIfNeeded();
+  await p.screenshot({ path: `${out}/6-copy-wallets.png` });
+  await p.fill('#cw-addr', 'geen-adres'); await p.click('#cw-add'); await p.waitForTimeout(500);
+  console.log('bad address toast:', await p.innerText('#toast'));
+  await p.locator('#cw-list .cw-x').last().click(); await p.waitForTimeout(800);
+  if ((await p.innerText('#cw-list')).includes('Test wallet')) fail('copy wallet not removed');
+  console.log('copy wallets ok:', await p.innerText('#cw-sub'));
   if (process.env.FLATTEN === '1') {
     await p.click('#b-flat'); await p.waitForTimeout(1500);
     console.log('flatten banner:', await p.innerText('#banner'));

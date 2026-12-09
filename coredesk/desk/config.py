@@ -187,6 +187,8 @@ class Config:
     ntfy_server: str = field(default_factory=lambda: os.getenv("NTFY_SERVER", "https://ntfy.sh"))
     denylist_path: str = field(default_factory=lambda: os.getenv("DENYLIST_PATH", "config/deployer_denylist.txt"))
     copy_wallets_path: str = field(default_factory=lambda: os.getenv("COPY_WALLETS_PATH", "config/copy_wallets.txt"))
+    copy_wallets_user_path: str = field(default_factory=lambda: os.getenv(
+        "COPY_WALLETS_USER_PATH", _data_path("copy_wallets_user.txt")))
 
     def require_live_prerequisites(self) -> list[str]:
         missing = []

@@ -121,6 +121,8 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 .ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .btn{flex:1;border:1px solid var(--line2);background:var(--card2);color:var(--txt);border-radius:16px;padding:13px;font-weight:700;font-size:14px;font-family:inherit;transition:transform .15s,opacity .15s;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .btn:active{transform:scale(.97);opacity:.85}
+.cw-in{width:100%;box-sizing:border-box;border:1px solid var(--line2);background:var(--card2);color:var(--txt);border-radius:12px;padding:12px;font-size:16px;font-family:inherit}
+.cw-x{border:0;background:transparent;color:#ff8aa0;font-size:18px;padding:6px 10px}
 .btn.pri{background:linear-gradient(135deg,#2ee88a,#19c2ff);color:#04060a;border:0;box-shadow:0 8px 24px -10px #2ee88a}
 .btn.warn{border-color:rgba(255,77,106,.4);color:#ff8aa0;background:rgba(255,77,106,.08)}
 .btn.on{background:rgba(255,210,63,.14);border-color:rgba(255,210,63,.45);color:var(--y)}
@@ -194,6 +196,15 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 
   <h3>Afgewezen: wat deden ze daarna? <span class="sp"></span><span class="sub">na ±2 uur, 7 dagen</span></h3>
   <div class="glass reasons" id="missed"></div>
+  <h3>Wallets die COPY kopieert <span class="sp"></span><span class="sub" id="cw-sub"></span></h3>
+  <div class="glass log" id="cw-list"></div>
+  <div class="glass" style="padding:12px;margin-top:8px;display:flex;flex-direction:column;gap:8px">
+    <input id="cw-addr" class="cw-in" placeholder="Solana wallet-adres plakken" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div style="display:flex;gap:8px"><input id="cw-label" class="cw-in" placeholder="Naam (optioneel)" maxlength="40" style="flex:1">
+    <button class="btn pri" id="cw-add" style="flex:0 0 auto;padding:13px 18px">Toevoegen</button></div>
+  </div>
+  <div class="sub" style="padding:4px 16px 0">COPY stemt JA als een van deze wallets een coin zelf kocht (geen airdrop). De andere regels blijven gelden.</div>
+
   <h3>Wat de agents leren <span class="sp"></span><span class="sub">ja/nee vs koers na ±2 uur</span></h3>
   <div class="glass log" id="learn"></div>
   <div class="sub" style="padding:4px 16px 0">Alleen ter info: de filters veranderen hier niet door. Kleine aantallen zeggen weinig.</div>
@@ -451,6 +462,7 @@ function render(st){
   const rmax=Math.max(1,...rl.map(x=>x.n));
   rl.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason)); rt.appendChild(el("span","mono sub",x.n+"×"));
     r0.appendChild(rt); const tr=el("div","tr"), f=el("i"); f.style.width=Math.max(3,x.n/rmax*100)+"%"; tr.appendChild(f); r0.appendChild(tr); rsn.appendChild(r0); });
+  renderCopyWallets(st.copy_wallets||[]);
   const lb=$("learn"); clear(lb); const ll=st.learn||[];
   if(!ll.length){ const r=el("div","lr"); r.appendChild(el("div","tx","Nog geen gemeten munten: een agent krijgt een score zodra een munt waar hij over stemde 2 uur later is nagemeten.")); lb.appendChild(r); }
   ll.forEach(a=>{ const r=el("div","lr "+(a.few?"info":(a.right_pct>=60?"good":(a.right_pct<45?"bad":"mid"))));
@@ -506,6 +518,26 @@ async function post(path, body){
   if(r.status===401){ location.reload(); return null; }
   return r.ok ? r.json() : null;
 }
+function renderCopyWallets(ws){
+  const box=$("cw-list"); clear(box); $("cw-sub").textContent=ws.length+" wallets";
+  if(!ws.length) box.appendChild(el("div","empty","Nog geen wallets: plak hieronder een adres"));
+  ws.forEach(w=>{ const short=w.address.slice(0,4)+"…"+w.address.slice(-4);
+    const it=item(w.label||w.address, w.label||short, w.label?short:"wallet");
+    const x=el("button","cw-x","✕"); x.setAttribute("aria-label","Verwijder "+short);
+    x.onclick=async()=>{ if(!confirm("Wallet "+short+" niet meer kopiëren?")) return;
+      const r=await post("/api/copy-wallets",{action:"remove",address:w.address});
+      if(r) { renderCopyWallets(r.wallets); toast("Verwijderd"); } };
+    it.appendChild(x); box.appendChild(it); });
+}
+$("cw-add").onclick=async()=>{
+  const addr=$("cw-addr").value.trim(), label=$("cw-label").value.trim();
+  if(!addr){ toast("Plak eerst een wallet-adres"); return; }
+  const r=await fetch("/api/copy-wallets",{method:"POST",credentials:"same-origin",headers:{"X-Desk":"1","Content-Type":"application/json"},body:JSON.stringify({action:"add",address:addr,label})});
+  if(r.status===401){ location.reload(); return; }
+  const j=await r.json().catch(()=>null);
+  if(j&&j.ok){ $("cw-addr").value=""; $("cw-label").value=""; renderCopyWallets(j.wallets); toast("Wallet toegevoegd"); }
+  else toast((j&&j.error)||"Toevoegen mislukt");
+};
 $("b-pause").onclick=async()=>{ await post("/api/pause",{on:!paused}); toast(paused?"Hervat":"Gepauzeerd"); tick(); };
 $("b-flat").onclick=async()=>{
   if(!confirm("Alle open posities nu verkopen?")) return;

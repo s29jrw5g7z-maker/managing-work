@@ -33,6 +33,7 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 - 2026-12-09: after "Zet alle bots aan het werk": HOLD says yes up to 75% of the top-10 cap (was 60%), `WHALE_MIN_SOL` 5 → 3. Guard caps and the core rule (4 yes, 0 no) unchanged.
 - 2026-12-09: winners may run, at the user's request. The trailing stop stays 6% under the peak up to a +30% peak, then 10% (never below +20%), and from a +60% peak 15% (never below +40%). BITCAT's first exit at +19.9% would be unchanged; only bigger runners get more room. Stop -6% and the +12% trigger are unchanged.
 - 2026-12-09 morning: "Veel dikke winsten niet zo snel eruit". Winners left at +7% to +14% (UEI, RWA, RUMORS, DUGE) because the 6% trail sold on the first normal dip. From a +12% peak the trail is now 10%, and never below +4%. The -6% stop and the +12% trigger are unchanged.
+- 2026-12-09: the user wants to choose which wallets COPY copies. The dashboard has a "Wallets die COPY kopieert" list with add and remove (cookie + X-Desk). The edited list lives on the volume (`copy_wallets_user.txt`) and wins over `config/copy_wallets.txt`; at most 30, every one is checked.
 - 2026-12-08: `NTFY_TOPIC` emptied, because the user wants alerts in the Core Desk dashboard, not ntfy. The dashboard shows a large card for every buy or sell, and "Eerste transactie!" for the first.
 
 ## How the bots learn

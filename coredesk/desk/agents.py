@@ -111,12 +111,12 @@ def whale(flow: helius.Flow | None, why: str = "") -> dict:
     return vote("WHALE", "abstain", note)
 
 
+COPY_MAX_CHECKED = 30  # every wallet the user follows is checked (the dashboard caps the list at 30)
+
+
 def load_copy_wallets() -> list[str]:
-    p = Path(CONFIG.copy_wallets_path)
-    if not p.exists():
-        return []
-    out = [ln.split("#", 1)[0].strip() for ln in p.read_text().splitlines()]
-    return [w for w in out if w]
+    from . import copywallets
+    return copywallets.addresses()
 
 
 async def copy(c: Candidate) -> dict:
@@ -125,7 +125,7 @@ async def copy(c: Candidate) -> dict:
     wallets = load_copy_wallets()
     if not wallets:
         return vote("COPY", "abstain", "geen wallets in config/copy_wallets.txt")
-    watched = wallets[:10]
+    watched = wallets[:COPY_MAX_CHECKED]
     try:
         balances = await asyncio.gather(*(rpc.get_token_balance_raw(w, c.mint) for w in watched))
     except Exception as exc:  # noqa: BLE001  unknown is not a yes
