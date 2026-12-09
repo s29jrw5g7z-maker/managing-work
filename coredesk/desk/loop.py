@@ -8,7 +8,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import agents, alerts, core, db, executor, guard, risk, scout, shadow, solprice, walletbal
+from . import agents, alerts, core, db, executor, guard, reclaim, risk, scout, shadow, solprice, walletbal
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -253,5 +253,5 @@ async def run_forever() -> None:
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()
-    await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue), walletbal.wallet_loop(),
+    await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue), walletbal.wallet_loop(), reclaim.reclaim_loop(),
                          solprice.price_loop(), heartbeat_loop(), shadow.shadow_loop())

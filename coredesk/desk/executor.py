@@ -5,6 +5,8 @@ Jupiter and signs locally in wallet.py. No custodial bot or third-party
 wallet ever holds the key."""
 from __future__ import annotations
 
+import asyncio
+
 from . import costs, db, jupiter
 from .candidate import Candidate
 from .config import CONFIG
@@ -13,6 +15,9 @@ from .guard import LAMPORTS_PER_SOL, position_size_lamports
 
 class ExecutionRejected(Exception):
     pass
+
+
+TX_LOCK = asyncio.Lock()  # a live buy and the closing of empty token accounts never overlap
 
 
 async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int | None = None) -> dict:
@@ -44,6 +49,13 @@ async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int
                      {"sol_balance": balance / LAMPORTS_PER_SOL, "reserve_sol": CONFIG.live_sol_reserve})
         raise ExecutionRejected(f"te weinig SOL: {balance / LAMPORTS_PER_SOL:.4f} in de wallet, nodig "
                                 f"{size_sol:.4f} + {CONFIG.live_sol_reserve} reserve")
+    async with TX_LOCK:
+        return await _live_buy(c, size_lamports, size_sol, taker, agree)
+
+
+async def _live_buy(c: Candidate, size_lamports: int, size_sol: float, taker: str, agree: int | None) -> dict:
+    from . import wallet
+
     order = await jupiter.get_order(jupiter.SOL_MINT, c.mint, size_lamports, taker, CONFIG.slippage_bps)
     if not order.get("transaction"):
         msg = order.get("errorMessage") or order.get("error") or "geen transactie"

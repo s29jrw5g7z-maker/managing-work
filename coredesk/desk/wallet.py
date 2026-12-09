@@ -47,3 +47,25 @@ def sign_versioned_tx(unsigned_tx_bytes: bytes) -> bytes:
     sigs = list(tx.signatures) + [Signature.default()] * max(0, n - len(tx.signatures))
     sigs[signers.index(kp.pubkey())] = kp.sign_message(to_bytes_versioned(message))
     return bytes(VersionedTransaction.populate(message, sigs[:n]))
+
+
+def sign_close_accounts(accounts: list[tuple[str, str]], blockhash: str) -> bytes:
+    """Builds and signs one transaction that closes empty token accounts of
+    this wallet, sending their rent back to it. `accounts` holds
+    (token account, token program) pairs. CloseAccount is instruction 9 in
+    both SPL Token and Token-2022; the program itself refuses a non-empty
+    account, so tokens can never be burned this way."""
+    from solders.hash import Hash
+    from solders.instruction import AccountMeta, Instruction
+    from solders.message import MessageV0
+    from solders.pubkey import Pubkey
+
+    kp = _load_keypair()
+    me = kp.pubkey()
+    ixs = [Instruction(Pubkey.from_string(program), bytes([9]), [
+        AccountMeta(Pubkey.from_string(account), is_signer=False, is_writable=True),
+        AccountMeta(me, is_signer=False, is_writable=True),
+        AccountMeta(me, is_signer=True, is_writable=False),
+    ]) for account, program in accounts]
+    message = MessageV0.try_compile(me, ixs, [], Hash.from_string(blockhash))
+    return bytes(VersionedTransaction(message, [kp]))

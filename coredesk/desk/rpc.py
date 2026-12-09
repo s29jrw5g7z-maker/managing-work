@@ -175,5 +175,36 @@ async def simulate_transaction(signed_tx_b64: str) -> dict:
     return result.get("value", {})
 
 
+TOKEN_PROGRAMS = ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+
+
+async def get_token_accounts(owner: str) -> list[dict]:
+    """Every token account of `owner` in both token programs:
+    [{'address', 'mint', 'amount' (raw int), 'program'}]. Raises on RPC failure."""
+    out = []
+    async with httpx.AsyncClient() as client:
+        for program in TOKEN_PROGRAMS:
+            result = await _rpc(client, "getTokenAccountsByOwner",
+                                [owner, {"programId": program}, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+            for acc in result.get("value", []):
+                info = acc["account"]["data"]["parsed"]["info"]
+                out.append({"address": acc["pubkey"], "mint": info["mint"],
+                            "amount": int(info["tokenAmount"]["amount"]), "program": program})
+    return out
+
+
+async def get_latest_blockhash() -> str:
+    async with httpx.AsyncClient() as client:
+        result = await _rpc(client, "getLatestBlockhash", [{"commitment": "confirmed"}])
+    return result["value"]["blockhash"]
+
+
+async def send_transaction(signed_tx_b64: str) -> str:
+    """Sends a signed transaction with preflight on; returns the signature."""
+    async with httpx.AsyncClient() as client:
+        return await _rpc(client, "sendTransaction",
+                          [signed_tx_b64, {"encoding": "base64", "preflightCommitment": "confirmed"}])
+
+
 def decode_base64_tx(tx_b64: str) -> bytes:
     return base64.b64decode(tx_b64)
