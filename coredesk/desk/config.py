@@ -149,6 +149,11 @@ class Config:
     fastclimb: bool = field(default_factory=lambda: _bool("FASTCLIMB", False))
     # Fixed sniper stake (2026-12-09, user: "Ja doe maar" to 0.10 SOL per snipe); 0 = core position size.
     fc_size_sol: float = field(default_factory=lambda: _float("FC_SIZE_SOL", 0.10))
+    # Copy-mirror (user 2026-12-09: "Direct na, kleine inzet"): buy right after a followed wallet,
+    # fixed stake, only the basic check (sellable, no live mint/freeze authority). 0 switches it off.
+    copy_mirror_sol: float = field(default_factory=lambda: _float("COPY_MIRROR_SOL", 0.05))
+    copy_mirror_max_age_s: float = field(default_factory=lambda: _float("COPY_MIRROR_MAX_AGE_S", 120.0))
+    copy_max_round_trip_pct: float = field(default_factory=lambda: _float("COPY_MAX_ROUND_TRIP_PCT", 10.0))
     fc_max_positions: int = field(default_factory=lambda: _int("FC_MAX_POSITIONS", 3))
     fc_hold_seconds: float = field(default_factory=lambda: _float("FC_HOLD_SECONDS", 12.0))
     fc_min_age_seconds: float = field(default_factory=lambda: _float("FC_MIN_AGE_SECONDS", 2.5))

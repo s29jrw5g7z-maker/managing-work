@@ -1,10 +1,11 @@
 """Watches the wallets COPY follows and sees what they buy, live. Every 20
 seconds it reads each wallet's newest transactions; a coin a followed wallet
 just bought goes straight onto the waiting list, so the desk checks it within
-seconds instead of waiting for it to show up in a trending list. Nothing is
-bought here: every coin still passes the guard and the core rule (at least
-MIN_AGREE yes, 0 no). COPY's vote then knows the buy without asking the RPC
-again. Sells are seen too: when a wallet sells a coin it bought and the desk
+seconds instead of waiting for it to show up in a trending list. It also
+starts a copy-mirror buy (`copytrade.mirror`: fixed small stake, basic check
+only, user's choice 2026-12-09), while the coin still goes through the guard
+and the core rule as well. COPY's vote then knows the buy without asking the
+RPC again. Sells are seen too: when a wallet sells a coin it bought and the desk
 holds that coin because of it, risk sells as well ("same exit"). What each
 wallet bought and sold is kept on the volume for the dashboard."""
 from __future__ import annotations
@@ -15,7 +16,7 @@ import logging
 import os
 import time
 
-from . import copywallets, db, rpc, scout
+from . import copytrade, copywallets, db, rpc, scout
 from .config import CONFIG
 from .sources import dexscreener
 
@@ -35,6 +36,20 @@ COPY = scout.COPY_SOURCE
 STATE: dict[str, dict] = {}
 SYMBOLS: dict[str, str] = {}
 _last = {"poll": 0.0, "save": 0.0}
+
+
+_tasks: set = set()
+
+
+def _spawn(coro) -> None:
+    """Mirror buys run beside the watcher, so a 2-quote check never delays the next wallet."""
+    try:
+        task = asyncio.get_running_loop().create_task(coro)
+    except RuntimeError:  # no loop (plain sync test): nothing to run
+        coro.close()
+        return
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
 
 
 def _path() -> str:
@@ -194,6 +209,7 @@ async def poll_once(now: float | None = None) -> list[tuple[str, dict]]:
         db.log_event("copy", f"{who} kocht ${sym} ({buy['sol']:.2f} SOL): wordt nu gecheckt",
                      buy["mint"], SYMBOLS.get(buy["mint"]), {"wallet": address, "sol": buy["sol"]})
         logger.info("copywatch: %s bought %s for %.3f SOL", who, buy["mint"], buy["sol"])
+        _spawn(copytrade.mirror(address, buy, who, SYMBOLS.get(buy["mint"]), now))
     for address, sell in sells:
         who = names.get(address) or f"{address[:4]}…{address[-4:]}"
         sym = SYMBOLS.get(sell["mint"]) or sell["mint"][:6]

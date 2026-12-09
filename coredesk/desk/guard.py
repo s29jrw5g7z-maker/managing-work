@@ -66,9 +66,10 @@ def load_denylist() -> set[str]:
     return _read_list(CONFIG.denylist_path)
 
 
-async def round_trip_loss_pct(mint: str) -> float:
-    """Quote a buy of our position size and a sell of what it returns."""
-    size = position_size_lamports()
+async def round_trip_loss_pct(mint: str, size: int | None = None, cap_pct: float | None = None) -> float:
+    """Quote a buy of our position size (or `size` lamports) and a sell of what it returns."""
+    size = size or position_size_lamports()
+    cap = CONFIG.max_round_trip_pct if cap_pct is None else cap_pct
     try:
         buy = await jupiter.get_quote(jupiter.SOL_MINT, mint, size)
         tokens = int(buy.get("outAmount") or 0)
@@ -83,7 +84,7 @@ async def round_trip_loss_pct(mint: str) -> float:
     if sol_back <= 0 or not sell.get("routePlan"):
         raise Reject("no_sell_route", "Jupiter returned no route back to SOL")
     loss = (1 - sol_back / size) * 100
-    if loss > CONFIG.max_round_trip_pct:
+    if loss > cap:
         raise Reject("round_trip_loss", f"buy+sell loses {loss:.1f}%")
     return loss
 
@@ -149,6 +150,25 @@ def bundle_pct(report: dict, supply: float) -> float:
     return held / supply * 100 if supply else 100.0
 
 
+async def mint_check(mint: str) -> float:
+    """Mint and freeze authority revoked, known token program, harmless
+    extensions only. Returns the supply. Raises Reject (fail closed)."""
+    auth = await rpc.get_mint_authorities(mint)
+    if auth["mint_authority"] is not None:
+        raise Reject("mint_authority_live", str(auth["mint_authority"]))
+    if auth["freeze_authority"] is not None:
+        raise Reject("freeze_authority_live", str(auth["freeze_authority"]))
+    if auth.get("program") not in TOKEN_PROGRAMS:
+        raise Reject("unknown_token_program", str(auth.get("program")))
+    unsafe = [e for e in auth.get("extensions") or [] if e not in SAFE_TOKEN2022_EXTENSIONS]
+    if unsafe:
+        raise Reject("token2022_extension", ",".join(str(e) for e in unsafe))
+    if not auth.get("supply"):
+        raise Reject("supply_unknown", "mint has no supply")
+    supply = float(auth["supply"])
+    return supply
+
+
 async def check(c: Candidate, steps: list[str]) -> dict:
     ev: dict = {}
 
@@ -183,19 +203,7 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     steps.append(f"Markt ok: liq ${c.liquidity_usd:,.0f}, {c.trades_h24} trades/24u")
 
     # 2. Mint: authorities revoked, known token program, harmless extensions only.
-    auth = await rpc.get_mint_authorities(c.mint)
-    if auth["mint_authority"] is not None:
-        raise Reject("mint_authority_live", str(auth["mint_authority"]))
-    if auth["freeze_authority"] is not None:
-        raise Reject("freeze_authority_live", str(auth["freeze_authority"]))
-    if auth.get("program") not in TOKEN_PROGRAMS:
-        raise Reject("unknown_token_program", str(auth.get("program")))
-    unsafe = [e for e in auth.get("extensions") or [] if e not in SAFE_TOKEN2022_EXTENSIONS]
-    if unsafe:
-        raise Reject("token2022_extension", ",".join(str(e) for e in unsafe))
-    if not auth.get("supply"):
-        raise Reject("supply_unknown", "mint has no supply")
-    supply = float(auth["supply"])
+    supply = await mint_check(c.mint)
     steps.append("Mint en freeze uit")
 
     # 3. RugCheck: rugged flag and LP lock of the pool we would trade on.

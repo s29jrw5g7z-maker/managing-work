@@ -20,8 +20,9 @@ class ExecutionRejected(Exception):
 TX_LOCK = asyncio.Lock()  # a live buy and the closing of empty token accounts never overlap
 
 
-async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int | None = None) -> dict:
-    size_lamports = position_size_lamports()
+async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int | None = None,
+              size_lamports: int | None = None) -> dict:
+    size_lamports = size_lamports or position_size_lamports()
     size_sol = size_lamports / LAMPORTS_PER_SOL
 
     if not CONFIG.live_trading:
