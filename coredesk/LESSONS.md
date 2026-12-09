@@ -14,6 +14,7 @@ What went right and wrong while running coredesk live on Railway. Add a dated li
 - **A live sell came back "Failed"** (price moved past 3% slippage) and only retried a full risk cycle later, while the price kept falling. `executor.sell` now asks a fresh quote at once with up to 15% slippage (`EXIT_RETRY_SLIPPAGE_BPS`).
 - **The -6% stop realised -9.3%** on BITCAT: prices come from DexScreener with some lag and the sell fills at whatever is left. Known gap, see SAFETY.md.
 - **Empty token accounts kept rent locked** (2026-12-09: 14 accounts, about 0.028 SOL, roughly 6% of the stack). `desk/reclaim.py` now closes empty accounts every 30 minutes in live mode, never one that holds tokens, belongs to an open position or was bought in the last 10 minutes. It shares a lock with live buys.
+- **Stops realised far below -6%** (BITCAT -9.3%, Cepsey -19.2%) partly because DexScreener's price lags a falling coin. The risk loop now also asks Jupiter Price API v3 (keyless, so it never eats the swap limit) and acts on the lower of the two prices (2026-12-09).
 - **Two Claude sessions push to the same branch.** Always `git fetch` and merge before pushing, run the tests, then pin Railway to the merged commit.
 
 ## Went right

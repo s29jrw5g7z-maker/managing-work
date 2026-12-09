@@ -89,3 +89,28 @@ def decode_unsigned_tx(order: dict) -> bytes:
 
 def encode_signed_tx(signed_bytes: bytes) -> str:
     return base64.b64encode(signed_bytes).decode()
+
+
+PRICE_URL = "https://api.jup.ag/price/v3"
+
+
+async def get_prices(mints: list[str]) -> dict[str, float]:
+    """USD prices from Jupiter Price API v3, built from on-chain swaps and
+    fresher than DexScreener's pair cache. Sent without the API key so it
+    never eats the swap rate limit. Raises on HTTP error."""
+    if not mints:
+        return {}
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(PRICE_URL, params={"ids": ",".join(mints[:50])},
+                                headers={"Accept": "application/json"}, timeout=8)
+        resp.raise_for_status()
+        data = resp.json() or {}
+    out = {}
+    for mint, info in data.items():
+        try:
+            price = float((info or {}).get("usdPrice") or 0)
+        except (TypeError, ValueError):
+            continue
+        if price > 0:
+            out[mint] = price
+    return out

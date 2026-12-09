@@ -116,3 +116,27 @@ def test_dashboard_state_has_no_secrets(fakes, good, monkeypatch):
 def test_dashboard_page_never_uses_innerhtml():
     page = dashboard.PAGE.read_text()
     assert "innerHTML" not in page and "insertAdjacentHTML" not in page and "document.write" not in page
+
+
+def test_exit_price_takes_the_lower_source():
+    assert risk.exit_price({"priceUsd": "1.00"}, 0.93) == 0.93      # Jupiter saw the drop first
+    assert risk.exit_price({"priceUsd": "0.90"}, 0.95) == 0.90
+    assert risk.exit_price(None, 0.95) == 0.95                      # one source is enough
+    assert risk.exit_price({"priceUsd": "1.1"}, None) == 1.1
+    assert risk.exit_price({"priceUsd": "bad"}, None) is None and risk.exit_price(None, None) is None
+
+
+def test_stop_fires_on_jupiter_price_while_dexscreener_lags(monkeypatch):
+    import asyncio
+    from desk import jupiter
+    db.open_position("LagMint", "LAG", 1.0, 0.1, mode="paper")
+
+    async def dex(mints):
+        return [{"baseToken": {"address": "LagMint"}, "priceUsd": "0.99", "liquidity": {"usd": 50000}}]
+
+    async def jup(mints):
+        return {"LagMint": 0.92}
+    monkeypatch.setattr(risk.dexscreener, "get_pairs_for_mints", dex)
+    monkeypatch.setattr(jupiter, "get_prices", jup)
+    actions = asyncio.run(risk.check_all())
+    assert actions and actions[0]["reason"] == "stop_loss" and round(actions[0]["pnl_pct"], 1) == -8.0

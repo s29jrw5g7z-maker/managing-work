@@ -113,3 +113,13 @@ def rows(sql, params=()):
         return conn.execute(sql, params).fetchall()
     finally:
         conn.close()
+
+
+@pytest.fixture(autouse=True)
+def no_jupiter_prices(monkeypatch):
+    """The risk loop also asks Jupiter for prices; tests stay offline."""
+    from desk import jupiter
+
+    async def none(mints):
+        return {}
+    monkeypatch.setattr(jupiter, "get_prices", none)

@@ -4,9 +4,10 @@ position is +12%, a trailing stop 6% below the peak, wider for big runners
 whatever price is left, so a crash can lose far more than 6%."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
-from . import alerts, costs, db, executor
+from . import alerts, costs, db, executor, jupiter
 from .config import CONFIG
 from .sources import dexscreener
 
@@ -82,22 +83,55 @@ async def _sell_and_close(pos, reason: str, price: float | None, pnl_pct: float)
     return action
 
 
+def exit_price(best_pair: dict | None, jup_price: float | None) -> float | None:
+    """The lower of DexScreener and Jupiter. DexScreener lags a falling coin
+    (on 2026-12-09 the -6% stop realised -9.3% and -19.2%); taking the lower
+    price lets the stop and the trail fire on the first source that sees the
+    drop. Either source alone is used when the other has nothing."""
+    prices = []
+    if best_pair and best_pair.get("priceUsd"):
+        try:
+            prices.append(float(best_pair["priceUsd"]))
+        except (TypeError, ValueError):
+            pass
+    if jup_price and jup_price > 0:
+        prices.append(jup_price)
+    return min(prices) if prices else None
+
+
+async def _fetch_prices(mints: list[str]) -> tuple[list | None, dict | None]:
+    async def dex():
+        try:
+            return await dexscreener.get_pairs_for_mints(mints)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("risk: DexScreener prices failed: %s", type(exc).__name__)
+            return None
+
+    async def jupiter_prices():
+        try:
+            return await jupiter.get_prices(mints)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("risk: Jupiter prices failed: %s", type(exc).__name__)
+            return None
+
+    return tuple(await asyncio.gather(dex(), jupiter_prices()))
+
+
 async def check_all() -> list[dict]:
     positions = [p for p in db.open_positions() if p["mode"] != "pump"]  # sniper positions are managed by fastclimb
     if not positions:
         return []
-    try:
-        pairs = await dexscreener.get_pairs_for_mints([p["mint"] for p in positions])
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("risk: price fetch failed, holding this cycle: %s", exc)
+    mints = [p["mint"] for p in positions]
+    pairs, jup = await _fetch_prices(mints)
+    if pairs is None and jup is None:
+        logger.warning("risk: price fetch failed, holding this cycle")
         return []
     actions = []
     for pos in positions:
-        best = dexscreener.best_pair_for_mint(pairs, pos["mint"])
-        if not best or not best.get("priceUsd"):
+        price = exit_price(dexscreener.best_pair_for_mint(pairs or [], pos["mint"]), (jup or {}).get(pos["mint"]))
+        if price is None:
             logger.warning("risk: no price for %s this cycle", pos["mint"])
             continue
-        price = float(best["priceUsd"])
         entry = pos["entry_price_usd"] or price
         peak = max(pos["peak_price_usd"] or entry, price)
         reason, armed = exit_reason(entry, peak, price, bool(pos["trailing_armed"]))
