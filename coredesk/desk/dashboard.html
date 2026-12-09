@@ -65,6 +65,13 @@ background:linear-gradient(var(--bg) 40%,rgba(4,6,10,.6));backdrop-filter:blur(1
 .chart{height:120px;margin:10px -4px 0;position:relative}
 .chart svg{width:100%;height:100%}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+.funnel{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:10px 8px;margin:0 0 12px}
+.funnel div{text-align:center;position:relative}
+.funnel div+div:before{content:"›";position:absolute;left:-5px;top:4px;color:var(--mut);font-size:14px}
+.funnel b{display:block;font-size:17px}
+.funnel span{display:block;font-size:10.5px;color:var(--mut);letter-spacing:.02em;margin-top:2px}
+.funnel .k b{color:#ff8aa0}.funnel .g b{color:#3ee08f}
+.cw-buy{color:#3ee08f}.cw-sell{color:#ff8aa0}
 .st{padding:10px 8px 9px;border-radius:16px;background:var(--card);border:1px solid var(--line);text-align:left}
 .st b{display:block;font-size:19px;font-weight:800;letter-spacing:-.5px}
 .st span{font-size:9.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;font-weight:600}
@@ -184,6 +191,7 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
     <div class="st"><b class="mono" id="s-tr">0</b><span>trades</span></div>
     <div class="st"><b class="mono" id="s-wl">0/0</b><span>w / l</span></div>
   </div>
+  <div class="glass funnel" id="funnel" aria-label="Laatste 24 uur"></div>
   <div class="kill" id="kill"></div>
   <div class="banner" id="banner"></div>
 
@@ -223,7 +231,7 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
     <div style="display:flex;gap:8px"><input id="cw-label" class="cw-in" placeholder="Naam (optioneel)" maxlength="40" style="flex:1">
     <button class="btn pri" id="cw-add" style="flex:0 0 auto;padding:13px 18px">Toevoegen</button></div>
   </div>
-  <div class="sub" style="padding:4px 16px 0">COPY stemt JA als een van deze wallets een coin zelf kocht (geen airdrop). De andere regels blijven gelden.</div>
+  <div class="sub" style="padding:4px 16px 0">De bot kijkt elke 20 seconden wat deze wallets kopen. Een koop gaat meteen door alle checks (de andere regels blijven gelden). Verkoopt de wallet die de bot kopieerde, dan verkoopt de bot ook.</div>
 
   <h3>Snelheid <span class="sp"></span><span class="sub">live motor</span></h3>
   <div class="glass speed">
@@ -457,7 +465,7 @@ function render(st){
   const tr=$("trades"); clear(tr);
   const green=st.exits.filter(e=>(e.sol||0)>0).length; $("trsub").textContent=`${green} groen · ${st.exits.length-green} rood`;
   if(!st.exits.length) tr.appendChild(el("div","empty","Nog geen gesloten trades"));
-  const rs={stop_loss:"stop -6%",trailing_stop:"trailing stop",manual_flatten:"flatten"};
+  const rs={stop_loss:"stop -6%",trailing_stop:"trailing stop",manual_flatten:"flatten",copy_exit:"wallet verkocht"};
   st.exits.forEach(e=>tr.appendChild(item(e.symbol, sym(e.symbol), (rs[e.reason]||e.reason)+" · "+ago(e.ts,st.now)+" geleden",
      sol(e.sol)+" SOL", (e.pnl_pct>=0?"+":"")+Number(e.pnl_pct).toFixed(1)+"%", (e.sol||0)>=0?"up":"dn")));
 
@@ -480,6 +488,11 @@ function render(st){
   rl.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason)); rt.appendChild(el("span","mono sub",x.n+"×"));
     r0.appendChild(rt); const tr=el("div","tr"), f=el("i"); f.style.width=Math.max(3,x.n/rmax*100)+"%"; tr.appendChild(f); r0.appendChild(tr); rsn.appendChild(r0); });
   renderCopyWallets(st.copy_wallets||[]);
+  const fu=st.funnel||{}, fb=$("funnel"); clear(fb);
+  [["",fu.found||0,"gescand"],["",fu.copy||0,"wallet-kopen"],["k",(fu.guard_killed||0)+(fu.core_killed||0),"afgewezen"],
+   ["g",fu.bought||0,"gekocht"],["",(fu.wins||0)+"/"+(fu.stops||0),"winst / stop"]].forEach(([c,n,t])=>{
+    const d=el("div",c); d.appendChild(el("b","mono",String(n))); d.appendChild(el("span",null,t)); fb.appendChild(d); });
+  fb.title="Laatste 24 uur";
   const lb=$("learn"); clear(lb); const ll=st.learn||[];
   if(!ll.length){ const r=el("div","lr"); r.appendChild(el("div","tx","Nog geen gemeten munten: een agent krijgt een score zodra een munt waar hij over stemde 2 uur later is nagemeten.")); lb.appendChild(r); }
   ll.forEach(a=>{ const r=el("div","lr "+(a.few?"info":(a.right_pct>=60?"good":(a.right_pct<45?"bad":"mid"))));
@@ -544,7 +557,11 @@ function renderCopyWallets(ws){
   if(!ws.length) box.appendChild(el("div","empty","Nog geen wallets: plak hieronder een adres"));
   const more=$("cw-more"); more.hidden=ws.length<=4; more.textContent=cwAll?"Minder tonen":`Toon alle ${ws.length}`;
   (cwAll?ws:ws.slice(0,4)).forEach(w=>{ const short=w.address.slice(0,4)+"…"+w.address.slice(-4);
-    const it=item(w.label||w.address, w.label||short, w.label?short:"wallet");
+    const L=w.last, now=Date.now()/1000;
+    const sub=(w.label?short:"wallet")+(L?` · ${L.side==="sell"?"verkocht":"kocht"} $${L.symbol||L.mint.slice(0,6)}`
+      +(L.sol?` (${L.sol.toFixed(2)} SOL)`:"")+` · ${ago(L.ts,now)} geleden`+(L.copied?" · bot kocht mee":""):" · nog geen koop gezien");
+    const it=item(w.label||w.address, w.label||short, sub,
+      String(w.buys_today||0), "kopen 24u", L&&L.side==="sell"?"cw-sell":"cw-buy");
     const x=el("button","cw-x","✕"); x.setAttribute("aria-label","Verwijder "+short);
     x.onclick=async()=>{ if(!confirm("Wallet "+short+" niet meer kopiëren?")) return;
       const r=await post("/api/copy-wallets",{action:"remove",address:w.address});

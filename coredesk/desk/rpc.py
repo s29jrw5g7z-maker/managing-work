@@ -150,6 +150,83 @@ def bought_in_tx(tx: dict | None, owner: str, mint: str) -> bool:
     return spent >= MIN_BUY_LAMPORTS
 
 
+QUOTE_MINTS = {"So11111111111111111111111111111111111111112",   # wSOL
+               "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",   # USDC
+               "Es9vMFrzaCERmJfrF4H8FYD4KCoNkY11McCe8BenwNYB"}   # USDT
+
+
+def buys_in_tx(tx: dict | None, owner: str) -> list[tuple[str, int]]:
+    """Every coin `owner` bought in this transaction: [(mint, lamports spent)].
+    A buy means owner paid for the transaction, holds more of the coin after
+    it, and spent SOL (or wSOL) beyond the fee. Airdrops and sells are not buys."""
+    if not tx or (tx.get("meta") or {}).get("err") is not None:
+        return []
+    meta = tx["meta"]
+    keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
+    if not keys:
+        return []
+    payer = keys[0]["pubkey"] if isinstance(keys[0], dict) else keys[0]
+    if payer != owner:
+        return []
+
+    def held(balances) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for b in balances or []:
+            if b.get("owner") == owner:
+                out[b["mint"]] = out.get(b["mint"], 0) + int(b["uiTokenAmount"]["amount"])
+        return out
+
+    pre, post = held(meta.get("preTokenBalances")), held(meta.get("postTokenBalances"))
+    wsol = "So11111111111111111111111111111111111111112"
+    spent = meta["preBalances"][0] - meta["postBalances"][0] - int(meta.get("fee") or 0)
+    spent += pre.get(wsol, 0) - post.get(wsol, 0)
+    if spent < MIN_BUY_LAMPORTS:
+        return []
+    gained = [m for m, amt in post.items() if amt > pre.get(m, 0) and m not in QUOTE_MINTS]
+    return [(m, spent) for m in gained][:1] if len(gained) == 1 else []
+
+
+def sells_in_tx(tx: dict | None, owner: str) -> list[str]:
+    """Coins `owner` sold in this transaction: it paid for it, got SOL (or
+    wSOL) back beyond the fee, and holds at most half of what it held before.
+    A transfer to another wallet brings no SOL back, so it is not a sell."""
+    if not tx or (tx.get("meta") or {}).get("err") is not None:
+        return []
+    meta = tx["meta"]
+    keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
+    if not keys:
+        return []
+    payer = keys[0]["pubkey"] if isinstance(keys[0], dict) else keys[0]
+    if payer != owner:
+        return []
+
+    def held(balances) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for b in balances or []:
+            if b.get("owner") == owner:
+                out[b["mint"]] = out.get(b["mint"], 0) + int(b["uiTokenAmount"]["amount"])
+        return out
+
+    pre, post = held(meta.get("preTokenBalances")), held(meta.get("postTokenBalances"))
+    wsol = "So11111111111111111111111111111111111111112"
+    got = meta["postBalances"][0] - meta["preBalances"][0] + int(meta.get("fee") or 0)
+    got += post.get(wsol, 0) - pre.get(wsol, 0)
+    if got < MIN_BUY_LAMPORTS:
+        return []
+    return [m for m, amt in pre.items() if m not in QUOTE_MINTS and amt > 0 and post.get(m, 0) * 2 <= amt]
+
+
+async def recent_signatures(address: str, limit: int = 10) -> list[dict]:
+    async with httpx.AsyncClient() as client:
+        return await _rpc(client, "getSignaturesForAddress", [address, {"limit": limit}]) or []
+
+
+async def get_parsed_transaction(signature: str) -> dict | None:
+    async with httpx.AsyncClient() as client:
+        return await _rpc(client, "getTransaction", [signature, {
+            "encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "commitment": "confirmed"}])
+
+
 async def wallet_bought(owner: str, mint: str, max_txs: int = 8) -> bool:
     """Did `owner` buy `mint` itself (paid SOL), rather than receive it? Looks
     at the oldest transactions of its token account(s). Raises on RPC failure."""

@@ -1,0 +1,126 @@
+import asyncio
+import time
+from pathlib import Path
+
+import pytest
+
+from desk import agents, copywatch, db, rpc, scout
+from desk.config import CONFIG
+
+W = "Wallet1111111111111111111111111111111111111"
+MEME = "Meme1111111111111111111111111111111111pump"
+WSOL = "So11111111111111111111111111111111111111112"
+
+
+def tx(payer=W, sol_spent=500_000_000, gained=MEME, err=None, fee=5000):
+    return {"meta": {"err": err, "fee": fee, "preBalances": [1_000_000_000_000], "postBalances": [1_000_000_000_000 - sol_spent - fee],
+                     "preTokenBalances": [], "postTokenBalances": [
+                         {"owner": payer, "mint": gained, "uiTokenAmount": {"amount": "1000"}}] if gained else []},
+            "transaction": {"message": {"accountKeys": [{"pubkey": payer}]}}}
+
+
+def test_buy_detection():
+    assert rpc.buys_in_tx(tx(), W) == [(MEME, 500_000_000)]
+    assert rpc.buys_in_tx(tx(payer="Someone"), W) == []            # an airdrop sent by someone else
+    assert rpc.buys_in_tx(tx(sol_spent=0), W) == []                 # got tokens without paying: not a buy
+    assert rpc.buys_in_tx(tx(err={"x": 1}), W) == []                # failed transaction
+    assert rpc.buys_in_tx(tx(gained=WSOL), W) == []                 # wrapping SOL is not a coin buy
+
+
+@pytest.fixture
+def watched(monkeypatch):
+    copywatch.STATE.clear(); copywatch._last["poll"] = 0
+    scout.PENDING.clear(); scout.PENDING_SOURCE.clear()
+    Path(CONFIG.copy_wallets_user_path).write_text(f"{W}  # slingoor\n")
+    monkeypatch.setattr(copywatch, "save", lambda force=False: None)
+    yield
+    Path(CONFIG.copy_wallets_user_path).unlink(missing_ok=True)
+    copywatch.STATE.clear()
+
+
+def test_a_fresh_buy_is_queued_and_copy_votes_yes(monkeypatch, watched):
+    db.init_db()
+    now = time.time()
+    sigs = [{"signature": "new", "blockTime": now - 30, "err": None},
+            {"signature": "old", "blockTime": now - 3600, "err": None}]
+    fetched = []
+
+    async def signatures(address, limit):
+        return sigs
+
+    async def get_tx(sig):
+        fetched.append(sig)
+        return tx()
+
+    async def pairs(mints):
+        return [{"baseToken": {"address": MEME, "symbol": "MEME"}}]
+    monkeypatch.setattr(rpc, "recent_signatures", signatures)
+    monkeypatch.setattr(rpc, "get_parsed_transaction", get_tx)
+    monkeypatch.setattr(copywatch.dexscreener, "get_pairs_for_mints", pairs)
+    hits = asyncio.run(copywatch.poll_once(now))
+    assert [b["mint"] for _, b in hits] == [MEME] and fetched == ["new"]   # an hour-old buy is history
+    assert scout.PENDING_SOURCE[MEME] == copywatch.COPY and scout.PENDING[MEME][0] <= now - CONFIG.min_age_seconds
+    with db.connect() as conn:
+        assert "slingoor kocht $MEME" in conn.execute("SELECT text FROM events WHERE kind='copy'").fetchone()[0]
+
+    class C:
+        mint = MEME
+    v = asyncio.run(agents.copy(C()))
+    assert v["vote"] == "yes" and "slingoor" in v["note"]
+    assert copywatch.summary(W, now)["last"]["symbol"] == "MEME"
+    # the same transactions again: nothing new
+    copywatch._last["poll"] = 0
+    assert asyncio.run(copywatch.poll_once(now + 25)) == []
+
+
+def test_a_failing_wallet_does_not_stop_the_watch(monkeypatch, watched):
+    async def boom(address, limit):
+        raise RuntimeError("rate limited")
+    monkeypatch.setattr(rpc, "recent_signatures", boom)
+    assert asyncio.run(copywatch.poll_once(time.time())) == []
+
+
+def sell_tx(payer=W, sol_got=300_000_000, mint=MEME, pre="1000", post="0", fee=5000):
+    return {"meta": {"err": None, "fee": fee, "preBalances": [1_000_000_000], "postBalances": [1_000_000_000 + sol_got - fee],
+                     "preTokenBalances": [{"owner": payer, "mint": mint, "uiTokenAmount": {"amount": pre}}],
+                     "postTokenBalances": [{"owner": payer, "mint": mint, "uiTokenAmount": {"amount": post}}]},
+            "transaction": {"message": {"accountKeys": [{"pubkey": payer}]}}}
+
+
+def test_sell_detection():
+    assert rpc.sells_in_tx(sell_tx(), W) == [MEME]
+    assert rpc.sells_in_tx(sell_tx(post="400"), W) == [MEME]          # sold most of it
+    assert rpc.sells_in_tx(sell_tx(post="900"), W) == []              # took a little profit: still in
+    assert rpc.sells_in_tx(sell_tx(sol_got=0), W) == []               # sent to another wallet: no SOL back
+    assert rpc.sells_in_tx(sell_tx(payer="Someone"), W) == []
+
+
+def test_same_exit_only_for_the_wallet_we_copied(watched):
+    entry = 1_000_000.0
+    copywatch.STATE[W] = {"seen": [], "buys": [{"ts": entry - 40, "mint": MEME, "sol": 1.0}],
+                          "sells": [{"ts": entry + 300, "mint": MEME}]}
+    assert copywatch.copied_sellers(MEME, entry) == [W]
+    assert copywatch.copied_sellers(MEME, entry + 400) == []           # its sell came before our buy
+    copywatch.STATE[W]["buys"][0]["ts"] = entry - 3 * 3600             # an old buy is not why we hold it
+    assert copywatch.copied_sellers(MEME, entry) == []
+    s = copywatch.summary(W, entry + 301)
+    assert s["last"]["side"] == "sell" and s["sells_today"] == 1
+
+
+def test_risk_sells_when_the_copied_wallet_sells(monkeypatch, watched):
+    from desk import risk
+    db.init_db()
+    now = time.time()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM positions")
+        conn.execute("INSERT INTO positions (mint, symbol, entry_ts, entry_price_usd, size_sol, peak_price_usd, "
+                     "last_price_usd, status, mode) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (MEME, "MEME", now - 120, 1.0, 0.1, 1.05, 1.05, "open", "paper"))
+    copywatch.STATE[W] = {"seen": [], "buys": [{"ts": now - 150, "mint": MEME, "sol": 1.0}],
+                          "sells": [{"ts": now - 10, "mint": MEME}]}
+
+    async def prices(mints):
+        return None, {MEME: 1.04}
+    monkeypatch.setattr(risk, "_fetch_prices", prices)
+    actions = asyncio.run(risk.check_all())
+    assert [a["reason"] for a in actions] == ["copy_exit"]

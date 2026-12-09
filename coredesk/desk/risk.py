@@ -8,13 +8,14 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from . import alerts, costs, db, executor, jupiter
+from . import alerts, copywatch, costs, db, executor, jupiter
 from .config import CONFIG
 from .sources import dexscreener
 
 logger = logging.getLogger("desk.risk")
 
-REASON_NL = {"stop_loss": "stop -6%", "trailing_stop": "trailing stop", "manual_flatten": "alles verkocht"}
+REASON_NL = {"stop_loss": "stop -6%", "trailing_stop": "trailing stop", "manual_flatten": "alles verkocht",
+             "copy_exit": "gevolgde wallet verkocht"}
 
 
 def record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> dict:
@@ -144,6 +145,8 @@ async def check_all() -> list[dict]:
         entry = pos["entry_price_usd"] or price
         peak = max(pos["peak_price_usd"] or entry, price)
         reason, armed = exit_reason(entry, peak, price, bool(pos["trailing_armed"]))
+        if not reason and copywatch.copied_sellers(pos["mint"], pos["entry_ts"] or 0):
+            reason = "copy_exit"  # the wallet we copied is out: so are we ("same exit")
         db.update_position(pos["mint"], peak, price, armed)
         if reason:
             action = await _sell_and_close(pos, reason, price, (price - entry) / entry * 100 if entry else 0.0)

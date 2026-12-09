@@ -125,6 +125,12 @@ async def copy(c: Candidate) -> dict:
     wallets = load_copy_wallets()
     if not wallets:
         return vote("COPY", "abstain", "geen wallets in config/copy_wallets.txt")
+    from . import copywallets, copywatch
+    seen = copywatch.recent_buyers(c.mint)  # the watcher saw the buy happen: no RPC needed
+    if seen:
+        names = {e["address"]: e["label"] for e in copywallets.entries()}
+        who = ", ".join(names.get(w) or f"{w[:4]}…{w[-4:]}" for w in seen[:3])
+        return vote("COPY", "yes", f"{who} kocht dit live ({len(seen)} gevolgde wallet{'s' if len(seen) > 1 else ''})")
     watched = wallets[:COPY_MAX_CHECKED]
     try:
         balances = await asyncio.gather(*(rpc.get_token_balance_raw(w, c.mint) for w in watched))

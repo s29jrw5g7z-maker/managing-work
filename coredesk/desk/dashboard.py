@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, copywallets, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
+from . import agents, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, walletbal, risk
 from .config import CONFIG, on_railway
 
 PUBLIC_RPC_HOSTS = {"api.mainnet-beta.solana.com"}
@@ -124,6 +124,8 @@ def log_row(e: dict) -> dict:
     Plain text only; the page inserts it with textContent."""
     kind, sym = e["kind"], e.get("symbol") or ""
     tag = f"${sym} · " if sym else ""
+    if kind == "copy":
+        return {"ts": e["ts"], "who": "COPY", "tone": "good", "title": e.get("text") or "", "sub": "gevolgde wallet kocht"}
     if kind == "card":
         try:
             data = json.loads(e.get("data_json") or "{}")
@@ -188,7 +190,7 @@ def build_state() -> dict:
         scanned = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM scans")
         passed = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM decisions WHERE stage='guard' AND outcome='pass'")
         log_events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events "
-                                 "WHERE kind IN ('card','buy','sell','found','kill') ORDER BY id DESC LIMIT 14")
+                                 "WHERE kind IN ('card','buy','sell','found','kill','copy') ORDER BY id DESC LIMIT 14")
         week = time.time() - 7 * 86400
         learn_shadows = _rows(conn, "SELECT mint, ts, change_pct FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL",
                               (week,))
@@ -196,6 +198,11 @@ def build_state() -> dict:
                                   "(SELECT mint FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL)", (week, week))
         shadow_rows = _rows(conn, "SELECT reason, resolved_ts, change_pct FROM shadow WHERE ts>?",
                             (time.time() - 7 * 86400,))
+        day = time.time() - 86400
+        funnel_rows = _rows(conn, "SELECT stage, outcome, COUNT(DISTINCT mint) AS n FROM decisions WHERE ts>? "
+                                  "GROUP BY stage, outcome", (day,))
+        copy_signals = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='copy' AND ts>?", (day,))
+        held_mints = _rows(conn, "SELECT mint FROM positions WHERE entry_ts>?", (day,))
         day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
                                 "ORDER BY id DESC LIMIT 3000", (time.time() - 86400,))
     finally:
@@ -244,6 +251,23 @@ def build_state() -> dict:
              "checked_day": len(day_cards), "queue": len(scout.PENDING),
              "scan_every": CONFIG.scout_poll_seconds, "risk_every": CONFIG.risk_poll_seconds}
 
+    fr = {(f["stage"], f["outcome"]): f["n"] for f in funnel_rows}
+    day_exits = [e for e in exits if e["ts"] > time.time() - 86400]
+    funnel = {"found": sum(n for (st, _), n in fr.items() if st == "guard"),
+              "copy": copy_signals[0]["n"] if copy_signals else 0,
+              "guard_killed": fr.get(("guard", "reject"), 0) + fr.get(("guard", "error"), 0),
+              "core_killed": fr.get(("core", "reject"), 0),
+              "bought": fr.get(("executor", "pass"), 0),
+              "stops": sum(1 for e in day_exits if e["reason"] == "stop_loss"),
+              "wins": sum(1 for e in day_exits if (e["pnl_pct"] or 0) > 0)}
+    bought_mints = {h["mint"] for h in held_mints}
+    wallets = []
+    for e in copywallets.entries():
+        w = {**e, **copywatch.summary(e["address"])}
+        if w["last"]:
+            w["last"]["copied"] = w["last"]["mint"] in bought_mints
+        wallets.append(w)
+
     r = report.build("live" if CONFIG.live_trading else "paper")
     return {
         "now": time.time(),
@@ -276,7 +300,7 @@ def build_state() -> dict:
         "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
         "speed": speed,
         "learn": learn.scorecard(learn_votes, learn_shadows),
-        "copy_wallets": copywallets.entries(),
+        "copy_wallets": wallets, "funnel": funnel,
         "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
@@ -443,7 +467,8 @@ class Handler(BaseHTTPRequestHandler):
                 if ok:
                     db.log_event("info", f"COPY volgt nu ook wallet {addr[:4]}…{addr[-4:]}")
             self._send(200 if ok else 400, json.dumps({"ok": ok, "error": err,
-                                                       "wallets": copywallets.entries()}).encode(), "application/json")
+                                                       "wallets": [{**e, **copywatch.summary(e["address"])}
+                                                                   for e in copywallets.entries()]}).encode(), "application/json")
         elif path == "/api/flatten":
             flag = Path(CONFIG.flatten_flag_path)
             flag.parent.mkdir(parents=True, exist_ok=True)
