@@ -39,3 +39,4 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - Default branch for this work: `claude/grok-bot-solana-memecoin-fz8fah`, PR #25. Since 2026-12-10 00:04 Railway deploys coredesk from `chatgpt/coredesk-dashboard-bot` (the user's dashboard/bot reliability branch, started from ce56be8); see `coredesk/SNAPSHOT-2026-12-09.md`. The repo itself is an unrelated GitHub Issues lab; keep bot files out of the lab's own files.
 - The dashboard inserts token names as text only (`textContent`), never as HTML, because names come from untrusted on-chain data.
 - Talk to the user in Dutch.
+- The user's one dashboard is https://coredesk-production.up.railway.app/ (2026-12-10: "gebruik altijd gwn ... dit dashboard"). Point the user there for status, pause and flatten; don't send them to Railway, branches or other dashboards.
