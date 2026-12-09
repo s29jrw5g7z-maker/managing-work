@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections import Counter
 from pathlib import Path
 
 from . import db, jupiter, rpc
@@ -261,6 +263,20 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     return ev
 
 
+_tally: Counter = Counter()
+_tally_since = [time.monotonic()]
+TALLY_EVERY_SECONDS = 600
+
+
+def _count(outcome: str) -> None:
+    """Every 10 minutes one log line: how many coins passed and why the rest were rejected."""
+    _tally[outcome] += 1
+    if time.monotonic() - _tally_since[0] >= TALLY_EVERY_SECONDS:
+        logger.info("guard last 10 min: %s", dict(_tally.most_common()))
+        _tally.clear()
+        _tally_since[0] = time.monotonic()
+
+
 async def run(c: Candidate) -> tuple[dict | None, list[str], str | None]:
     """(evidence, steps, reject_reason). Evidence is None on any rejection;
     every outcome is logged."""
@@ -269,11 +285,14 @@ async def run(c: Candidate) -> tuple[dict | None, list[str], str | None]:
         ev = await check(c, steps)
     except Reject as exc:
         db.log_decision(c.mint, "guard", "reject", reason=exc.rule, detail={"detail": exc.detail})
+        _count(exc.rule)
         return None, steps, f"{exc.rule}: {exc.detail}"
     except Exception as exc:  # noqa: BLE001  fail closed
         reason = f"{type(exc).__name__}: {exc}".splitlines()[0].rstrip(": ")[:200]
         logger.warning("guard error on %s, rejecting: %s", c.mint, reason)
         db.log_decision(c.mint, "guard", "error", reason=reason)
+        _count("error")
         return None, steps, f"error: {reason}"
     db.log_decision(c.mint, "guard", "pass", detail=ev)
+    _count("PASS")
     return ev, steps, None

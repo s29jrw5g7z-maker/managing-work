@@ -183,6 +183,10 @@ def build_state() -> dict:
         buys_total = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='buy'")
         cards = _rows(conn, "SELECT ts, symbol, text, data_json FROM events WHERE kind='card' ORDER BY id DESC "
                             "LIMIT 9")
+        # The core diagram shows the last coin the agents actually voted on (a coin the filter
+        # rejected never reaches them, and showed as a misleading "0/8 ja").
+        voted_cards = _rows(conn, "SELECT ts, symbol, text, data_json FROM events WHERE kind='card' "
+                                  "AND data_json LIKE '%\"agent\"%' ORDER BY id DESC LIMIT 1")
         checking = _rows(conn, "SELECT ts, symbol, data_json FROM events WHERE kind='checking' ORDER BY id DESC "
                                "LIMIT 1")
         recent_votes = _rows(conn, "SELECT agent, vote, note, symbol FROM votes ORDER BY id DESC LIMIT 400")
@@ -298,6 +302,7 @@ def build_state() -> dict:
         "feed": [{"ts": e["ts"], "kind": e["kind"], "text": e["text"]} for e in events if e["kind"] not in ("card", "checking")][:20],
         "agents": agent_cards, "min_agree": CONFIG.min_agree,
         "checking": now_checking, "latest": card(cards[0]) if cards else None,
+        "latest_voted": card(voted_cards[0]) if voted_cards else None,
         "done": [card(c) for c in cards[1:9]],
         "kill": loop.kill_switch(),
         "paused": loop.paused(),

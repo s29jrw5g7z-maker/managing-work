@@ -120,3 +120,12 @@ def test_wallet_value_counts_tokens_like_phantom(monkeypatch):
     monkeypatch.setattr(solprice, "usd", lambda now=None: 140.0)
     value, n = asyncio.run(walletbal.tokens_value_sol("ADDR"))
     assert n == 2 and abs(value - 0.1) < 1e-9   # 1000 x $0.014 = $14 = 0.1 SOL; the rugged one counts 0
+
+
+def test_core_diagram_shows_last_voted_coin_not_a_filter_reject():
+    from desk import dashboard
+    db.log_event("card", "pass_no_buy", "M1", "LILBOO", {"steps": [], "votes": [{"agent": "FEED", "vote": "yes"}]})
+    db.log_event("card", "reject", "M2", "ETCHY", {"steps": ["Gevonden"], "votes": []})
+    st = dashboard.build_state()
+    assert st["latest"]["symbol"] == "ETCHY"
+    assert st["latest_voted"]["symbol"] == "LILBOO" and st["latest_voted"]["votes"][0]["agent"] == "FEED"

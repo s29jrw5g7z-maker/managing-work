@@ -386,7 +386,7 @@ function network(agents, latest, minAgree){
   s.appendChild(sv("rect",{x:cx+34,y:cy-11,width:76,height:22,rx:11,fill:buy?"#2ee88a":"#1a2029"}));
   s.appendChild(sv("text",{x:cx+72,y:cy+4,"text-anchor":"middle","font-size":9.5,"font-weight":800,fill:buy?"#05070a":"#7d8794"},"EXECUTE"));
   const yes=Object.values(votes).filter(v=>v==="yes").length;
-  s.appendChild(sv("text",{x:cx,y:14,"text-anchor":"middle","font-size":10,fill:"#7d8794"},latest?`${yes}/8 ja · ${sym(latest.symbol)}`:"wacht op coin"));
+  s.appendChild(sv("text",{x:cx,y:14,"text-anchor":"middle","font-size":10,fill:"#7d8794"},latest?`${yes}/8 ja · ${sym(latest.symbol)}${latest.result==="bought"?" · gekocht":""}`:"wacht op een coin die door de filters komt"));
 }
 
 function coinCard(st){
@@ -488,7 +488,7 @@ function render(st){
   });
   $("running").textContent=`${active||0} met data · ${st.signals} signalen`;
   $("need").textContent=`min ${st.min_agree} ja, 0 nee`;
-  network(st.agents, st.latest, st.min_agree);
+  network(st.agents, st.latest_voted||null, st.min_agree);
   coinCard(st);
 
   const op=$("open"); clear(op);
