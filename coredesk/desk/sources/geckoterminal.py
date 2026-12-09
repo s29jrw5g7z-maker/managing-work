@@ -23,6 +23,11 @@ class Backoff(RuntimeError):
     """GeckoTerminal said 429 recently; calls are skipped until the pause ends."""
 
 
+def paused() -> bool:
+    """True while a 429 pause runs: callers skip the call (and the log line)."""
+    return time.monotonic() < _backoff["until"]
+
+
 async def _get(path: str, params: dict | None = None) -> dict:
     """One request, never a long wait: a 429 starts a pause (60s, doubling up to
     5 minutes) instead of retrying, so the scout loop is never held up. Railway's
@@ -44,7 +49,9 @@ async def _get(path: str, params: dict | None = None) -> dict:
         _backoff["until"] = time.monotonic() + _backoff["seconds"]
         raise Backoff(f"geckoterminal {path} rate-limited, pausing {_backoff['seconds']:.0f}s")
     resp.raise_for_status()
-    _backoff["seconds"] = 0.0
+    # Railway's shared IP is 429'd again soon after a pause: one success halves
+    # the next pause instead of resetting it, so repeated 429s settle at a slow pace.
+    _backoff["seconds"] = _backoff["seconds"] / 2 if _backoff["seconds"] >= 2 * BACKOFF_MIN_SECONDS else 0.0
     return resp.json()
 
 

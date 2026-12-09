@@ -175,7 +175,7 @@ def _trim_pending() -> None:
 async def poll_once(now: float | None = None) -> list[Candidate]:
     now = time.time() if now is None else now
     new: list[dict] = []
-    if now - _new_pools_state["last"] >= NEW_POOLS_EVERY_SECONDS:
+    if now - _new_pools_state["last"] >= NEW_POOLS_EVERY_SECONDS and not geckoterminal.paused():
         _new_pools_state["last"] = now
         try:
             new = await geckoterminal.new_pools()
@@ -187,7 +187,7 @@ async def poll_once(now: float | None = None) -> list[Candidate]:
             add_pending(mint, NEW_POOL, _created_ts(pool, now))
     _trim_pending()
 
-    if now - _trending_state["last"] < TRENDING_EVERY_SECONDS:
+    if now - _trending_state["last"] < TRENDING_EVERY_SECONDS or geckoterminal.paused():
         return []
     duration = TRENDING_DURATIONS[_trending_state["turn"] % len(TRENDING_DURATIONS)]
     _trending_state["turn"] += 1
