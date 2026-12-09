@@ -162,6 +162,7 @@ class Config:
     # --- Kill switches ---
     max_open_positions: int = field(default_factory=lambda: _int("MAX_OPEN_POSITIONS", 5))
     max_trades_per_hour: int = field(default_factory=lambda: _int("MAX_TRADES_PER_HOUR", 6))
+    total_loss_limit_pct: float = field(default_factory=lambda: _float("TOTAL_LOSS_LIMIT_PCT", 50.0))
     daily_loss_limit_pct: float = field(default_factory=lambda: _float("DAILY_LOSS_LIMIT_PCT", 20.0))
 
     # --- Paper-mode costs (estimates) ---

@@ -130,3 +130,13 @@ def test_compound_grows_with_profit_only(monkeypatch):
     monkeypatch.setattr(guard, "CONFIG", off)
     monkeypatch.setattr(db, "net_pnl_total_sol", lambda: 5.0)
     assert guard.effective_stack_sol() == 0.5
+
+
+def test_total_loss_switches_desk_off(monkeypatch):
+    from desk import loop
+    import dataclasses
+    monkeypatch.setattr(loop, "CONFIG", dataclasses.replace(loop.CONFIG, stack_size_sol=0.5, total_loss_limit_pct=50.0))
+    monkeypatch.setattr(loop.db, "net_pnl_total_sol", lambda: -0.26)
+    assert loop.total_loss_hit() and "totaalverlies" in loop.kill_switch()
+    monkeypatch.setattr(loop.db, "net_pnl_total_sol", lambda: -0.20)
+    assert not loop.total_loss_hit()
