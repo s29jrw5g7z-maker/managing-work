@@ -135,6 +135,29 @@ class Config:
     # Live: SOL kept back for fees, token-account rent and sells. No buy that would dip below it.
     live_sol_reserve: float = field(default_factory=lambda: _float("LIVE_SOL_RESERVE", 0.02))
 
+    # --- Pump.fun fast-climb sniper (fresh launches, real orders; needs LIVE_TRADING and a burner key) ---
+    fastclimb: bool = field(default_factory=lambda: _bool("FASTCLIMB", False))
+    fc_max_positions: int = field(default_factory=lambda: _int("FC_MAX_POSITIONS", 3))
+    fc_hold_seconds: float = field(default_factory=lambda: _float("FC_HOLD_SECONDS", 12.0))
+    fc_min_age_seconds: float = field(default_factory=lambda: _float("FC_MIN_AGE_SECONDS", 2.5))
+    fc_min_buyers: int = field(default_factory=lambda: _int("FC_MIN_BUYERS", 8))
+    fc_min_sol: float = field(default_factory=lambda: _float("FC_MIN_SOL", 2.5))
+    fc_max_sol: float = field(default_factory=lambda: _float("FC_MAX_SOL", 12.0))
+    fc_min_ratio: float = field(default_factory=lambda: _float("FC_MIN_RATIO", 3.5))
+    fc_tp1_pct: float = field(default_factory=lambda: _float("FC_TP1_PCT", 65.0))
+    fc_tp1_sell_pct: float = field(default_factory=lambda: _float("FC_TP1_SELL_PCT", 65.0))
+    fc_trail_pct: float = field(default_factory=lambda: _float("FC_TRAIL_PCT", 20.0))
+    fc_hard_sl_pct: float = field(default_factory=lambda: _float("FC_HARD_SL_PCT", 25.0))
+    fc_hard_sl_slippage_pct: float = field(default_factory=lambda: _float("FC_HARD_SL_SLIPPAGE_PCT", 30.0))
+    fc_stagnation_seconds: float = field(default_factory=lambda: _float("FC_STAGNATION_SECONDS", 15.0))
+    fc_stagnation_below_pct: float = field(default_factory=lambda: _float("FC_STAGNATION_BELOW_PCT", 20.0))
+    fc_buy_slippage_pct: float = field(default_factory=lambda: _float("FC_BUY_SLIPPAGE_PCT", 20.0))
+    fc_sell_slippage_pct: float = field(default_factory=lambda: _float("FC_SELL_SLIPPAGE_PCT", 15.0))
+    fc_priority_microlamports: int = field(default_factory=lambda: _int("FC_PRIORITY_MICROLAMPORTS", 300000))
+    fc_jito_tip_lamports: int = field(default_factory=lambda: _int("FC_JITO_TIP_LAMPORTS", 100000))
+    fc_jito_url: str = field(default_factory=lambda: os.getenv("FC_JITO_URL", "https://mainnet.block-engine.jito.wtf"))
+    fc_eval_db_path: str = field(default_factory=lambda: os.getenv("FC_EVAL_DB_PATH", _data_path("fast_climb_eval.db")))
+
     # --- Kill switches ---
     max_open_positions: int = field(default_factory=lambda: _int("MAX_OPEN_POSITIONS", 5))
     max_trades_per_hour: int = field(default_factory=lambda: _int("MAX_TRADES_PER_HOUR", 6))

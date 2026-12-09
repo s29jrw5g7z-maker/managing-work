@@ -253,5 +253,7 @@ async def run_forever() -> None:
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()
+    from . import fastclimb
     await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue), walletbal.wallet_loop(),
-                         solprice.price_loop(), heartbeat_loop(), shadow.shadow_loop())
+                         solprice.price_loop(), heartbeat_loop(), shadow.shadow_loop(),
+                         fastclimb.fastclimb_loop(kill_switch, _buy_lock))
