@@ -36,6 +36,18 @@ SWAP_IN = [
     ("dmuXAmcXJcdNuK264vsJQNBpVBPAx4JLujBzBMahJ6C", "Grote koper (9 dec)"),
 ]
 
+# Additions agreed with the user on 9 Dec 2026 ("Alle 5 nieuwe erbij"): Nansen
+# Smart Traders in Solana memecoins with a realized profit over the last 30 days.
+# Added once to the dashboard list; old wallets stay.
+ADD_ID = "nansen-2026-12-09"
+ADD_IN = [
+    ("2WuidPmbb6f987fttmFid9EAU9LUT22FysYbWACMRM5C", "Nansen: +$56k, 69% win"),
+    ("j6a3udbqH1zg119J3NVeqV1oLu7gGNQVLgtKjgNjx8G", "Nansen: +$25k, 67% win"),
+    ("7zijPkZvv9Lh3y63AjcuHEoKXFG4tzVVK182kE9s2gt9", "Nansen: +$29k, 37% win"),
+    ("FQpu9hW7C5p7irsXYRDHjtBKFc6ooNWni2TX1S6VHxRz", "Nansen notalon: +$33k"),
+    ("GeboaDtSBmkcc9CWLGTPp8p7nrfzZS7kfujPzHSPAdZC", "Nansen: +$27k, 57% win"),
+]
+
 
 def _parse(text: str) -> list[dict]:
     """'address  # label' per line; '#' lines are comments."""
@@ -81,11 +93,14 @@ def clean_label(label: str) -> str:
     return re.sub(r"[\x00-\x1f#]", " ", str(label or "")).strip()[:MAX_LABEL]
 
 
-def _write(items: list[dict]) -> None:
+def _write(items: list[dict], applied: list[str] | None = None) -> None:
     p = Path(CONFIG.copy_wallets_user_path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["# Wallets COPY follows, edited from the dashboard. One address per line, '# label' optional.",
-             f"# applied: {SWAP_ID}"]
+    if applied is None:
+        old = p.read_text() if p.exists() else ""
+        applied = [i for i in (SWAP_ID, ADD_ID) if f"applied: {i}" in old] or [SWAP_ID]
+    lines = ["# Wallets COPY follows, edited from the dashboard. One address per line, '# label' optional."]
+    lines += [f"# applied: {i}" for i in applied]
     lines += [f"{e['address']}  # {e['label']}" if e["label"] else e["address"] for e in items]
     tmp = p.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + "\n")
@@ -104,8 +119,26 @@ def apply_swap() -> bool:
         items = [e for e in _parse(text) if e["address"] not in SWAP_OUT]
         have = {e["address"] for e in items}
         items += [{"address": a, "label": label} for a, label in SWAP_IN if a not in have]
-        _write(items[:MAX_WALLETS])
+        done = [SWAP_ID] + ([ADD_ID] if f"applied: {ADD_ID}" in text else [])
+        _write(items[:MAX_WALLETS], done)
     return True
+
+
+def apply_additions() -> int:
+    """Adds ADD_IN once to the list (dashboard file, or a copy of the shipped one); returns how many were added."""
+    p = Path(CONFIG.copy_wallets_user_path)
+    with _lock:
+        text = p.read_text() if p.exists() else ""
+        if f"applied: {ADD_ID}" in text:
+            return 0
+        items = entries()
+        have = {e["address"] for e in items}
+        new = [{"address": a, "label": label} for a, label in ADD_IN if a not in have]
+        done = [SWAP_ID, ADD_ID]  # the shipped file already reflects the swap
+        if p.exists() and f"applied: {SWAP_ID}" not in text:
+            done = [ADD_ID]
+        _write((items + new)[:MAX_WALLETS], done)
+    return len(new)
 
 
 def add(address: str, label: str = "") -> str | None:
