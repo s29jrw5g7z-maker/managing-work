@@ -6,27 +6,23 @@
 # Source: kolscan.io leaderboard and madeonsol.com, 8 Dec 2026 (snapshots, not
 # verified by the bot). On-chain check of 8 Dec 2026 in the comments.
 
-# slingoor: +647.67 SOL in the kolscan window; very active
-5YRgrP3mjGzrzirYYN5HAQH19cTYREYwGxW6XRJQUzij
-# trunoest: 30 win / 22 loss (57.7%), ~471 SOL, very active
-ardinRsN1mNYVeoJWTBsWeYeXvuR9UUDGMsCDKpb6AT
-# Iced (icedknife): 12 win / 0 loss, active (small sample)
-DrJ6SnDXkEsPeGdmSs93v5rwWumv5QMvAGSZjAyWSd5o
 # cupsey: well known, ~377 SOL, active; stats from 1 Apr 2026
 2fg5QD1eD7rzNNCsvnhmXFm5hqNgwTTG8p7kQ6f3rx6f
 
-# Followed on request (weaker or too little data):
-# decu: 54 win / 93 loss (36.7%), no profit figure; ~941 SOL
-4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9
-# Mitch: 1 win / 0 loss, too few trades to judge
-4Be9CvxqHW6BYiRAxW9Q3xu1ycTMWaL5z8NX4HR3ha7t
+# Followed on request (weaker or too little data). Removed 9 Dec 2026 because their
+# transaction lists were flooded: slingoor, trunoest, Iced, decu, Mitch, LJC, Gebruiker 2.
 # Yenni: 4 win / 1 loss, too few trades; ~4.6 SOL
 5B52w1ZW9tuwUduueP5J7HXz5AcGfruGoX6YoAudvyxG
-# LJC: 0 win / 0 loss, no data
-6HJetMbdHBuk3mLUainxAPpBpWzDgYbHGTS2TqDAUSX2
 # marcell: inactive (last trade 4+ days ago), stats from 1 Apr 2026
 FixmSpsBa7ew26gWdiqpoMAgKRFgbSXFbGAgfMZw67X
 # Gebruiker 1: added at the user's request on 9 Dec 2026 (active: trades on 9 Dec)
 8ZN71XTdVo8yRovnGLmNgW3Tgniw6A4J3JGLvPD686FP
-# Gebruiker 2: added at the user's request on 9 Dec 2026 (no transactions found on 9 Dec)
-ESzv76MdjyiaNikq9trqoP2VxyDSxJKxuhL21vKuUWs5
+
+# Added 9 Dec 2026 (one-time swap, see SWAP_IN in desk/copywallets.py). Found in
+# GeckoTerminal trades of trending coins, then checked on-chain (newest 40 tx):
+# Snelle trader: 36 own tx in 12 min, 4 coins, in 6.54 SOL / out 8.22 SOL
+kEFiAX3jo5NmemysQov342TZ9mGh6yp92GDRjhA8XDf
+# Actieve trader: 31 own tx in 48 min, 8 coins, in 4.47 SOL / out 2.36 SOL (part still held)
+4x5Uti74CuwoM1wRq3gmuMJ3p5qmGNMEbP428Rgb7zTJ
+# Grote koper: 28 own tx in 2.9 h, 12 coins, in 74.69 SOL / out 15.96 SOL (part still held)
+dmuXAmcXJcdNuK264vsJQNBpVBPAx4JLujBzBMahJ6C

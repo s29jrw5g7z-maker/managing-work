@@ -74,3 +74,23 @@ def test_shipped_names_come_from_the_comment_above():
         "Addr2222222222222222222222222222222222222222\n")
     Path(CONFIG.copy_wallets_user_path).unlink(missing_ok=True)
     assert [e["label"] for e in copywallets.entries()] == ["slingoor", ""]
+
+
+def test_swap_replaces_flooded_wallets_once_and_respects_later_edits():
+    _fresh()
+    mine = str(Keypair().pubkey())
+    flooded = sorted(copywallets.SWAP_OUT)[0]
+    Path(CONFIG.copy_wallets_user_path).write_text(f"{flooded}  # slingoor\n{mine}  # eigen\n")
+    assert copywallets.apply_swap()
+    got = [e["address"] for e in copywallets.entries()]
+    assert flooded not in got and got[0] == mine
+    assert got[1:] == [a for a, _ in copywallets.SWAP_IN]
+    assert copywallets.add(flooded, "terug") is None          # the user adds one back by hand
+    assert not copywallets.apply_swap()                       # a restart does not remove it again
+    assert flooded in copywallets.addresses()
+
+
+def test_swap_leaves_the_shipped_list_alone_when_there_is_no_dashboard_list():
+    _fresh()
+    assert not copywallets.apply_swap()
+    assert not Path(CONFIG.copy_wallets_user_path).exists()

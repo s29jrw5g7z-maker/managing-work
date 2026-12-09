@@ -8,7 +8,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import agents, alerts, copywatch, core, db, executor, guard, reclaim, risk, scout, shadow, solprice, walletbal
+from . import agents, alerts, copywallets, copywatch, core, db, executor, guard, reclaim, risk, scout, shadow, solprice, walletbal
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -274,6 +274,9 @@ async def migration_loop(queue: asyncio.Queue) -> None:
 
 async def run_forever() -> None:
     db.init_db()
+    if copywallets.apply_swap():
+        db.log_event("info", f"COPY: {len(copywallets.SWAP_OUT)} overspoelde wallets vervangen door "
+                             f"{len(copywallets.SWAP_IN)} actieve")
     mode = "LIVE" if CONFIG.live_trading else "papier"
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)

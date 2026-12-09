@@ -15,6 +15,27 @@ MAX_WALLETS = 30
 MAX_LABEL = 40
 _lock = threading.Lock()
 
+# One-time swap agreed with the user on 9 Dec 2026 ("Graag"): these wallets'
+# transaction lists were full of other people's transactions (flooded), so the
+# live watcher never saw them trade. They make way for wallets that visibly
+# traded on-chain that day. Applied once to the dashboard list on the volume;
+# the marker in its header keeps a wallet the user adds back from being removed.
+SWAP_ID = "swap-2026-12-09"
+SWAP_OUT = {
+    "5YRgrP3mjGzrzirYYN5HAQH19cTYREYwGxW6XRJQUzij",  # slingoor
+    "ardinRsN1mNYVeoJWTBsWeYeXvuR9UUDGMsCDKpb6AT",  # trunoest
+    "DrJ6SnDXkEsPeGdmSs93v5rwWumv5QMvAGSZjAyWSd5o",  # Iced
+    "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",  # decu
+    "4Be9CvxqHW6BYiRAxW9Q3xu1ycTMWaL5z8NX4HR3ha7t",  # Mitch
+    "6HJetMbdHBuk3mLUainxAPpBpWzDgYbHGTS2TqDAUSX2",  # LJC
+    "ESzv76MdjyiaNikq9trqoP2VxyDSxJKxuhL21vKuUWs5",  # Gebruiker 2
+}
+SWAP_IN = [
+    ("kEFiAX3jo5NmemysQov342TZ9mGh6yp92GDRjhA8XDf", "Snelle trader (9 dec)"),
+    ("4x5Uti74CuwoM1wRq3gmuMJ3p5qmGNMEbP428Rgb7zTJ", "Actieve trader (9 dec)"),
+    ("dmuXAmcXJcdNuK264vsJQNBpVBPAx4JLujBzBMahJ6C", "Grote koper (9 dec)"),
+]
+
 
 def _parse(text: str) -> list[dict]:
     """'address  # label' per line; '#' lines are comments."""
@@ -63,11 +84,28 @@ def clean_label(label: str) -> str:
 def _write(items: list[dict]) -> None:
     p = Path(CONFIG.copy_wallets_user_path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["# Wallets COPY follows, edited from the dashboard. One address per line, '# label' optional."]
+    lines = ["# Wallets COPY follows, edited from the dashboard. One address per line, '# label' optional.",
+             f"# applied: {SWAP_ID}"]
     lines += [f"{e['address']}  # {e['label']}" if e["label"] else e["address"] for e in items]
     tmp = p.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + "\n")
     os.replace(tmp, p)
+
+
+def apply_swap() -> bool:
+    """Applies SWAP_OUT/SWAP_IN once to the dashboard list; True if it changed."""
+    p = Path(CONFIG.copy_wallets_user_path)
+    with _lock:
+        if not p.exists():
+            return False
+        text = p.read_text()
+        if f"applied: {SWAP_ID}" in text:
+            return False
+        items = [e for e in _parse(text) if e["address"] not in SWAP_OUT]
+        have = {e["address"] for e in items}
+        items += [{"address": a, "label": label} for a, label in SWAP_IN if a not in have]
+        _write(items[:MAX_WALLETS])
+    return True
 
 
 def add(address: str, label: str = "") -> str | None:
