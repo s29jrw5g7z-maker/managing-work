@@ -37,7 +37,7 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - Never install or run third-party trading bots or packages from raw GitHub URLs (see the SlowMist warning in SAFETY.md).
 
 ## Conventions
-- Default branch for this work: `claude/grok-bot-solana-memecoin-fz8fah`, PR #25. Since 2026-12-10 00:04 Railway deploys coredesk from `chatgpt/coredesk-dashboard-bot` (the user's dashboard/bot reliability branch, started from ce56be8); see `coredesk/SNAPSHOT-2026-12-09.md`. The repo itself is an unrelated GitHub Issues lab; keep bot files out of the lab's own files.
+- Default branch for this work: `claude/grok-bot-solana-memecoin-fz8fah`, PR #25. Since 2026-12-10 Railway deploys coredesk from `claude/coredesk-dashboard` (user: "Claude geen ChatGPT"; it holds everything that was on `chatgpt/coredesk-dashboard-bot`). Push coredesk changes there; the old `chatgpt/` branch no longer deploys. The repo itself is an unrelated GitHub Issues lab; keep bot files out of the lab's own files.
 - The dashboard inserts token names as text only (`textContent`), never as HTML, because names come from untrusted on-chain data.
 - Talk to the user in Dutch.
 - 2026-12-10, user: "Claude geen ChatGPT", "niks via chat gpt alleen de beste plug ins en connectors": no ChatGPT packages, prompts or hand-offs; work only through Claude and its connectors (GitHub, Railway, Nansen).

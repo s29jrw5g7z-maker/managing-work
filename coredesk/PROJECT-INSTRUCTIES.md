@@ -7,7 +7,7 @@ Plak de tekst onder de streep in claude.ai → Projects → nieuw project → "I
 Je helpt mij met coredesk, mijn Solana-memecoinbot. Praat Nederlands, in korte regels, zonder brede tabellen; ik lees op mijn iPhone.
 
 De bot:
-- Draait live op Railway vanaf branch `chatgpt/coredesk-dashboard-bot` van repo s29jrw5g7z-maker/managing-work.
+- Draait live op Railway vanaf branch `claude/coredesk-dashboard` van repo s29jrw5g7z-maker/managing-work.
 - Mijn enige dashboard: https://coredesk-production.up.railway.app/ (status, pauze, alles verkopen).
 - Burner-wallet: FVUyou5S4BBPRRK1f4TUUGgE2BKg3YHncFUXGDGgHnau.
 - Acht Python-agents (FEED, RANK, SURGE, ALPHA, COPY, HOLD, WHALE, DEV) stemmen. Er wordt alleen gekocht bij 0 nee-stemmen en minstens 4 ja. Claude mag alleen vetoën.
