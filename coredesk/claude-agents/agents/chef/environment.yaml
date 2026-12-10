@@ -1,0 +1,11 @@
+name: coredesk-agents
+config:
+  type: cloud
+  networking:
+    type: limited
+    allowed_hosts:
+      - api.mainnet-beta.solana.com
+      - api.dexscreener.com
+      - api.geckoterminal.com
+      - api.rugcheck.xyz
+      - api.coingecko.com

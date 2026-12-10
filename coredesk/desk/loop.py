@@ -294,6 +294,12 @@ async def run_forever() -> None:
     added = copywallets.apply_additions()
     if added:
         db.log_event("info", f"COPY: {added} Nansen-wallets toegevoegd")
+    dropped = copywallets.apply_drops()
+    if dropped:
+        db.log_event("info", f"COPY: {dropped} wallet van de lijst gehaald (bot-achtige trader)")
+    from urllib.parse import urlparse
+    second = urlparse(CONFIG.solana_rpc_url_2).hostname if CONFIG.solana_rpc_url_2 else None
+    logger.info("second RPC for reads: %s", second or "none")   # host only: a key lives in path or query
     have = set(copywallets.addresses())
     logger.info("COPY follows %d wallets (Nansen %d/%d in the list)", len(have),
                 sum(a in have for a, _ in copywallets.ADD_IN), len(copywallets.ADD_IN))

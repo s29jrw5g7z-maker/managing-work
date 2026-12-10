@@ -130,6 +130,32 @@ def check_goal_stop() -> bool:
     return True
 
 
+def check_floor_stop() -> bool:
+    """FLOOR_STOP_SOL reached from above (SOL plus open positions at or below it): pause the
+    desk and the sniper and sell everything, once per floor (user 2026-12-10: "Helft van
+    balans is gelijk stoppen"). Only on a fresh balance read; open positions count at the
+    higher of the wallet's market value and the risk loop's last price, so a coin that
+    DexScreener misses for a moment does not stop the bot by mistake."""
+    from . import alerts, db
+    floor, sol = CONFIG.floor_stop_sol, _state["sol"]
+    if floor <= 0 or sol is None or _state["error"] is not None:
+        return False
+    worth = sol + max(_state["tokens_sol"] or 0.0, open_value_sol())
+    flag = Path(CONFIG.floor_stop_flag_path)
+    if worth > floor or (flag.exists() and flag.read_text().strip() == f"{floor:.4f}"):
+        return False
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text(f"{floor:.4f}")
+    Path(CONFIG.pause_flag_path).touch()
+    Path(CONFIG.flatten_flag_path).touch()
+    text = (f"BODEM: wallet {worth:.4f} SOL (bodem {floor:.4f} SOL, de helft). De bot verkoopt alles "
+            f"en pauzeert. Hij gaat pas weer aan als jij dat zegt.")
+    db.log_event("kill", text)
+    alerts.notify(text)
+    logger.info("floor stop: %.4f SOL <= %.4f", worth, floor)
+    return True
+
+
 async def wallet_loop() -> None:
     if not enabled():
         return
@@ -138,6 +164,7 @@ async def wallet_loop() -> None:
         try:
             check_goal()
             check_goal_stop()
+            check_floor_stop()
         except Exception as exc:  # noqa: BLE001  a goal message never stops the balance poll
             logger.warning("goal check failed: %s", type(exc).__name__)
         await asyncio.sleep(POLL_SECONDS)

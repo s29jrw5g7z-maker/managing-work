@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, callout, copywallets, copywatch, db, helius, learn, loop, report, scout, shadow, solprice, tracing, wallethist, walletbal, risk
+from . import agents, callout, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
 from .config import CONFIG, on_railway
 from .infra import health
 
@@ -175,6 +175,24 @@ def today_summary(exits: list, now: float | None = None) -> dict:
             "best": {"symbol": best["symbol"], "pnl_pct": best["pnl_pct"]} if best and (best["pnl_pct"] or 0) > 0 else None}
 
 
+def performance(exits: list, stack: float) -> dict:
+    """Win rate, profit factor, peak and drop from the peak over every closed trade
+    (the bot's own bookkeeping after estimated costs). Read-only figures for the dashboard;
+    no trading rule uses them."""
+    pnl = [(e["net_pnl_sol"] if e["net_pnl_sol"] is not None else (e["gross_pnl_sol"] or 0.0)) for e in exits]
+    won = sum(p for p in pnl if p > 0)
+    lost = -sum(p for p in pnl if p <= 0)
+    bal = peak = stack
+    for p in pnl:
+        bal += p
+        peak = max(peak, bal)
+    return {"win_rate": round(100 * sum(1 for p in pnl if p > 0) / len(pnl)) if pnl else None,
+            "profit_factor": round(won / lost, 2) if lost > 0 else None,
+            "won_sol": round(won, 6), "lost_sol": round(lost, 6),
+            "peak_sol": round(peak, 6),
+            "drawdown_pct": round((peak - bal) / peak * 100, 1) if peak > 0 else 0.0}
+
+
 STATE_TTL = 1.5                 # several open tabs share one build (it reads the whole day from SQLite)
 _state_lock = threading.Lock()
 _state_cache: dict = {"at": 0.0, "body": b""}
@@ -277,7 +295,7 @@ EXPORT_TABLES = {   # table -> rows kept, newest first; no keys or RPC URLs live
 
 def export_data(now: float | None = None) -> dict:
     """Every trade, position and decision as one JSON file, to download from
-    the dashboard and give to another assistant (ChatGPT) for analysis.
+    the dashboard for analysis by Claude.
     Read-only, behind the same login as the dashboard."""
     now = time.time() if now is None else now
     out: dict = {"exported_at": now, "exported_at_text": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now)),
@@ -312,6 +330,156 @@ def _export_settings() -> dict:
     return out
 
 
+SLOW_TTL = 20.0               # 24-hour and 7-day statistics: rebuilt at most every 20 s, not every refresh
+_slow_cache: dict = {"at": -1e9, "data": None}
+
+
+def _slow_parts(conn) -> dict:
+    """The expensive, slow-moving parts of the state (counts over a day or a week, the
+    learning scores, the night recap). They change over minutes, so one build is reused
+    for SLOW_TTL seconds; the fast parts (positions, brakes, the last coin) stay live."""
+    if _slow_cache["data"] is not None and time.monotonic() - _slow_cache["at"] < SLOW_TTL:
+        return _slow_cache["data"]
+    now = time.time()
+    week, day, hour_ago = now - 7 * 86400, now - 86400, now - 3600
+    scanned = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM scans")
+    passed = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM decisions WHERE stage='guard' AND outcome='pass'")
+    learn_shadows = _rows(conn, "SELECT mint, ts, change_pct FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL",
+                          (week,))
+    learn_votes = _rows(conn, "SELECT agent, vote, mint, ts FROM votes WHERE ts>? AND mint IN "
+                              "(SELECT mint FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL)", (week, week))
+    shadow_rows = _rows(conn, "SELECT reason, resolved_ts, change_pct FROM shadow WHERE ts>?", (week,))
+    funnel_rows = _rows(conn, "SELECT stage, outcome, COUNT(DISTINCT mint) AS n FROM decisions WHERE ts>? "
+                              "GROUP BY stage, outcome", (day,))
+    copy_signals = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='copy' AND ts>?", (day,))
+    day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
+                            "ORDER BY id DESC LIMIT 3000", (day,))
+    reasons: dict[str, int] = {}
+    for row in day_cards:
+        if row["text"] == "watched":  # same coin as its reject card; count the reason once
+            continue
+        key = reason_key(_data(row).get("steps", []))
+        if key:
+            reasons[key] = reasons.get(key, 0) + 1
+    fr = {(f["stage"], f["outcome"]): f["n"] for f in funnel_rows}
+    r = report.build("live" if CONFIG.live_trading else "paper")
+    data = {
+        "scanned": scanned[0]["n"] if scanned else 0,
+        "passed": passed[0]["n"] if passed else 0,
+        "learn": learn.scorecard(learn_votes, learn_shadows),
+        "votetest": votetest.from_db(conn),
+        "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
+        "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
+        "speed": {"checked_hour": sum(1 for row in day_cards if row["ts"] > hour_ago),
+                  "checked_day": len(day_cards),
+                  "scan_every": CONFIG.scout_poll_seconds, "risk_every": CONFIG.risk_poll_seconds},
+        "funnel": {"found": sum(n for (st, _), n in fr.items() if st == "guard"),
+                   "copy": copy_signals[0]["n"] if copy_signals else 0,
+                   "guard_killed": fr.get(("guard", "reject"), 0) + fr.get(("guard", "error"), 0),
+                   "core_killed": fr.get(("core", "reject"), 0),
+                   "bought": fr.get(("executor", "pass"), 0)},
+        "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
+                                    "losses", "net_sol", "costs_sol", "meets_paper_bar")}
+                 | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("pnl_sol"),
+                    "worst": (r["worst"] or {}).get("symbol"), "worst_sol": (r["worst"] or {}).get("pnl_sol")},
+    }
+    _slow_cache.update(at=time.monotonic(), data=data)
+    return data
+
+
+def _status_parts(conn, open_pos: list) -> dict:
+    """Rows for the status block, the position details and the coin timelines (status.py)."""
+    now = time.time()
+    mints = [p["mint"] for p in open_pos]
+    q = ",".join("?" * len(mints))
+    orders, partials = {}, {}
+    if mints:
+        for o in _rows(conn, f"SELECT mint, side, status, ts, size_sol FROM orders WHERE mint IN ({q}) "
+                             f"ORDER BY ts DESC", mints):
+            orders.setdefault(o["mint"], {"side": o["side"], "status": o["status"], "ts": o["ts"],
+                                          "size_sol": o["size_sol"]})
+        entry = {p["mint"]: p["entry_ts"] or 0 for p in open_pos}
+        for e in _rows(conn, f"SELECT mint, ts, COALESCE(net_pnl_sol, gross_pnl_sol) AS sol FROM exits "
+                             f"WHERE mint IN ({q})", mints):
+            if e["ts"] >= entry[e["mint"]]:   # a half-sale of this same position
+                partials[e["mint"]] = (partials.get(e["mint"]) or 0.0) + (e["sol"] or 0.0)
+    decisions = _rows(conn, "SELECT ts, mint, stage, outcome, reason, detail_json FROM decisions "
+                            "WHERE ts>? ORDER BY id DESC LIMIT 300", (now - 1800,))
+    seen: list[str] = []
+    for d in decisions:
+        if d["mint"] not in seen:
+            seen.append(d["mint"])
+    seen = seen[:12]
+    decisions = [d for d in decisions if d["mint"] in seen]
+    votes, symbols, tl_orders = {}, {}, {}
+    if seen:
+        q2 = ",".join("?" * len(seen))
+        for v in _rows(conn, f"SELECT mint, MAX(symbol) AS symbol, COUNT(*) AS n, SUM(vote='yes') AS yes, "
+                             f"SUM(vote='no') AS no FROM votes WHERE mint IN ({q2}) AND ts>? GROUP BY mint",
+                       (*seen, now - 1800)):
+            votes[v["mint"]] = {"n": v["n"], "yes": v["yes"] or 0, "no": v["no"] or 0}
+            symbols[v["mint"]] = v["symbol"]
+        for e in _rows(conn, f"SELECT mint, symbol FROM events WHERE mint IN ({q2}) AND symbol IS NOT NULL "
+                             f"AND ts>? GROUP BY mint", (*seen, now - 1800)):
+            symbols.setdefault(e["mint"], e["symbol"])
+        for o in _rows(conn, f"SELECT mint, status, ts FROM orders WHERE mint IN ({q2}) AND side='buy' AND ts>? "
+                             f"ORDER BY ts DESC", (*seen, now - 1800)):
+            tl_orders.setdefault(o["mint"], {"status": o["status"], "ts": o["ts"]})
+    scout_ts = _rows(conn, "SELECT MAX(ts) AS ts FROM scans")
+    buys_hour = _rows(conn, "SELECT COUNT(*) AS n FROM orders WHERE side='buy' AND status IN "
+                            "('filled','simulated','Success') AND ts>?", (now - 3600,))
+    return {"orders": orders, "partials": partials, "decisions": decisions, "votes": votes, "symbols": symbols,
+            "tl_orders": tl_orders, "scout_ts": scout_ts[0]["ts"] if scout_ts else None,
+            "buys_hour": buys_hour[0]["n"] if buys_hour else None}
+
+
+def status_block(top: dict, open_pos: list, ov: dict, wallet: dict, desk_balance: float) -> dict:
+    from . import copywatch, fastclimb
+    now = time.time()
+    live = CONFIG.live_trading
+    if live:
+        # last known balance, even when old (its age shows under "Databronnen"); the buy itself
+        # reads the balance again on-chain, so an old reading never lets a buy through
+        sol = wallet.get("sol") if wallet.get("enabled") else None
+        free = None if sol is None else max(0.0, sol - CONFIG.live_sol_reserve)
+        value = wallet.get("value_sol") if sol is not None else None
+        wallet_ts = now - wallet["age_s"] if wallet.get("age_s") is not None else None
+    else:
+        used = sum(p["size_sol"] or 0 for p in open_pos)
+        free, value, wallet_ts = max(0.0, desk_balance - used), desk_balance, now
+    nxt = status.next_buy_sol(free, guard.position_size_lamports() / 1e9)
+    loss_today = max(-db.net_pnl_today_sol(), 0.0)
+    loss_total = max(-(ov.get("total_net_sol") or 0.0), 0.0)
+    try:
+        sniper_pause = fastclimb.loss_streak_pause() if CONFIG.fastclimb else None
+    except Exception:  # noqa: BLE001  unknown, shown as such
+        sniper_pause = "onbekend"
+    can, why = status.buy_verdict(loss_kill(), live, free, nxt)
+    prices_ts = min((risk.PRICE_TS.get(p["mint"]) or 0 for p in open_pos if p["mode"] != "pump"), default=None) \
+        or risk.LAST_CHECK["ts"]
+    return {
+        "can_buy": can, "why": why, "live": live,
+        "free_sol": free, "next_buy_sol": nxt, "wallet_value_sol": value,
+        "open_n": len(open_pos), "open_max": CONFIG.max_open_positions,
+        "trade_net_today_sol": ov.get("today_net_sol"), "trade_net_total_sol": ov.get("total_net_sol"),
+        "per_source_today": [{"source": r["source"], "n": r["n"], "net_sol": r["net_sol"]} for r in ov.get("today", [])],
+        "brakes": status.brakes(paused=loop.paused(), flatten=loop.flatten_requested(), loss_today=loss_today,
+                                loss_total=loss_total, open_n=len(open_pos), buys_hour=top["buys_hour"],
+                                wallet_value=value, sniper_on=CONFIG.fastclimb, sniper_pause=sniper_pause,
+                                free_sol=free, next_buy=nxt),
+        "sources": status.source_rows(now, wallet_ts=wallet_ts, prices_ts=prices_ts, scout_ts=top["scout_ts"],
+                                      copy_ts=copywatch._last.get("poll") or None,
+                                      solprice_ts=solprice._state.get("ts"), health=health.view()),
+        "positions": status.position_rows(open_pos, top["orders"], top["partials"], risk.PRICE_TS, now),
+        "timeline": status.timeline(top["decisions"], top["votes"], top["tl_orders"], top["symbols"]),
+        "copy_list_n": len(copywallets.entries()),
+    }
+
+
+def loss_kill() -> str | None:
+    return loop.kill_switch()
+
+
 def build_state() -> dict:
     if not Path(CONFIG.db_path).exists():
         db.init_db()
@@ -320,8 +488,9 @@ def build_state() -> dict:
     try:
         exits = _rows(conn, "SELECT ts, symbol, reason, pnl_pct, gross_pnl_sol, net_pnl_sol, mode FROM exits "
                             "ORDER BY ts")
-        open_pos = _rows(conn, "SELECT mint, symbol, entry_ts, entry_price_usd, last_price_usd, size_sol, agree, "
-                               "trailing_armed FROM positions WHERE status='open' ORDER BY entry_ts DESC")
+        open_pos = _rows(conn, "SELECT mint, symbol, entry_ts, entry_price_usd, last_price_usd, peak_price_usd, "
+                               "size_sol, agree, mode, trailing_armed FROM positions WHERE status='open' "
+                               "ORDER BY entry_ts DESC")
         events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events ORDER BY id DESC LIMIT 40")
         trade_events = _rows(conn, "SELECT id, ts, kind, symbol, text FROM events WHERE kind IN ('buy','sell') "
                                    "ORDER BY id DESC LIMIT 10")
@@ -338,25 +507,13 @@ def build_state() -> dict:
         hour_votes = _rows(conn, "SELECT agent, COUNT(*) AS n, SUM(vote='yes') AS yes FROM votes WHERE ts>? "
                                  "GROUP BY agent", (time.time() - 3600,))
         total_yes = _rows(conn, "SELECT COUNT(*) AS n FROM votes WHERE vote='yes'")
-        scanned = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM scans")
-        passed = _rows(conn, "SELECT COUNT(DISTINCT mint) AS n FROM decisions WHERE stage='guard' AND outcome='pass'")
         log_events = _rows(conn, "SELECT ts, kind, symbol, text, data_json FROM events "
                                  "WHERE kind IN ('card','buy','sell','found','kill','copy') ORDER BY id DESC LIMIT 14")
-        week = time.time() - 7 * 86400
-        learn_shadows = _rows(conn, "SELECT mint, ts, change_pct FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL",
-                              (week,))
-        learn_votes = _rows(conn, "SELECT agent, vote, mint, ts FROM votes WHERE ts>? AND mint IN "
-                                  "(SELECT mint FROM shadow WHERE ts>? AND resolved_ts IS NOT NULL)", (week, week))
-        shadow_rows = _rows(conn, "SELECT reason, resolved_ts, change_pct FROM shadow WHERE ts>?",
-                            (time.time() - 7 * 86400,))
         day = time.time() - 86400
-        funnel_rows = _rows(conn, "SELECT stage, outcome, COUNT(DISTINCT mint) AS n FROM decisions WHERE ts>? "
-                                  "GROUP BY stage, outcome", (day,))
-        copy_signals = _rows(conn, "SELECT COUNT(*) AS n FROM events WHERE kind='copy' AND ts>?", (day,))
         held_mints = _rows(conn, "SELECT mint, entry_ts FROM positions WHERE entry_ts>?", (day,))
         ov = overview(conn)
-        day_cards = _rows(conn, "SELECT ts, text, data_json FROM events WHERE kind='card' AND ts>? "
-                                "ORDER BY id DESC LIMIT 3000", (time.time() - 86400,))
+        slow = _slow_parts(conn)
+        top = _status_parts(conn, open_pos)
     finally:
         conn.close()
 
@@ -366,6 +523,7 @@ def build_state() -> dict:
         bal += e["net_pnl_sol"] if e["net_pnl_sol"] is not None else (e["gross_pnl_sol"] or 0.0)
         curve.append(bal)
     wins = sum(1 for e in exits if (e["net_pnl_sol"] if e["net_pnl_sol"] is not None else e["gross_pnl_sol"] or 0) > 0)
+    perf = performance(exits, stack)
 
     per_agent = {a: [] for a in agents.AGENTS}
     for v in recent_votes:
@@ -393,26 +551,8 @@ def build_state() -> dict:
     if checking and (not cards or checking[0]["ts"] > cards[0]["ts"]):
         now_checking = {"symbol": checking[0]["symbol"], "ts": checking[0]["ts"], "mcap": _data(checking[0]).get("mcap")}
 
-    reasons: dict[str, int] = {}
-    for row in day_cards:
-        if row["text"] == "watched":  # same coin as its reject card; count the reason once
-            continue
-        key = reason_key(_data(row).get("steps", []))
-        if key:
-            reasons[key] = reasons.get(key, 0) + 1
-    hour_ago = time.time() - 3600
-    speed = {"checked_hour": sum(1 for row in day_cards if row["ts"] > hour_ago),
-             "checked_day": len(day_cards), "queue": len(scout.PENDING),
-             "scan_every": CONFIG.scout_poll_seconds, "risk_every": CONFIG.risk_poll_seconds}
-
-    fr = {(f["stage"], f["outcome"]): f["n"] for f in funnel_rows}
     day_exits = [e for e in exits if e["ts"] > time.time() - 86400]
-    funnel = {"found": sum(n for (st, _), n in fr.items() if st == "guard"),
-              "copy": copy_signals[0]["n"] if copy_signals else 0,
-              "guard_killed": fr.get(("guard", "reject"), 0) + fr.get(("guard", "error"), 0),
-              "core_killed": fr.get(("core", "reject"), 0),
-              "bought": fr.get(("executor", "pass"), 0),
-              "stops": sum(1 for e in day_exits if e["reason"] == "stop_loss"),
+    funnel = {**slow["funnel"], "stops": sum(1 for e in day_exits if e["reason"] == "stop_loss"),
               "wins": sum(1 for e in day_exits if (e["pnl_pct"] or 0) > 0)}
     wallets = []
     for e in copywallets.entries():
@@ -421,15 +561,16 @@ def build_state() -> dict:
             w["last"]["copied"] = copied_this_buy(w["last"], held_mints)
         wallets.append(w)
 
-    r = report.build("live" if CONFIG.live_trading else "paper")
+    wallet_view = walletbal.view(bal)
     return {
         "now": time.time(),
+        "status": status_block(top, open_pos, ov, wallet_view, bal),
         "mode": "live" if CONFIG.live_trading else "paper",
-        "wallet": walletbal.view(bal),
+        "wallet": wallet_view,
         "stack": stack, "balance": bal, "multiple": bal / stack if stack else 1.0,
-        "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve,
+        "wins": wins, "losses": len(exits) - wins, "trades": len(exits), "curve": curve, "perf": perf,
         "today": today_summary(exits),
-        "scanned": scanned[0]["n"] if scanned else 0, "signals": total_yes[0]["n"] if total_yes else 0,
+        "scanned": slow["scanned"], "signals": total_yes[0]["n"] if total_yes else 0,
         "open": [{"symbol": p["symbol"], "size_sol": p["size_sol"], "agree": p["agree"],
                   "pnl_pct": ((p["last_price_usd"] or 0) / p["entry_price_usd"] - 1) * 100 if p["entry_price_usd"] else 0,
                   "trailing": bool(p["trailing_armed"])} for p in open_pos],
@@ -439,7 +580,7 @@ def build_state() -> dict:
         "ticker": [{"id": e["id"], "ts": e["ts"], "kind": e["kind"], "symbol": e["symbol"], "text": e["text"]}
                    for e in trade_events],
         "buys_total": buys_total[0]["n"] if buys_total else 0,
-        "passed": passed[0]["n"] if passed else 0,
+        "passed": slow["passed"],
         "sol_usd": solprice.usd(),
         "sol_eur": solprice.eur(),
         "open_value_sol": sum((p["size_sol"] or 0) * ((p["last_price_usd"] or 0) / p["entry_price_usd"] if p["entry_price_usd"] else 1)
@@ -456,15 +597,12 @@ def build_state() -> dict:
         "flatten_pending": loop.flatten_requested(),
         "connections": connections(),
         "callouts": callout.recent(),
-        "reasons": [{"reason": k, "n": n} for k, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]],
-        "speed": speed,
-        "learn": learn.scorecard(learn_votes, learn_shadows),
+        "reasons": slow["reasons"],
+        "speed": {**slow["speed"], "queue": len(scout.PENDING)},
+        "learn": slow["learn"],
+        "votetest": slow["votetest"],
         "copy_wallets": wallets, "funnel": funnel, "overview": ov,
-        "missed": [{**m, "reason": REASON_NL.get(m["reason"], m["reason"])} for m in shadow.summarize(shadow_rows)],
-        "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
-                                    "losses", "net_sol", "costs_sol", "meets_paper_bar")}
-                 | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("net_pnl_sol"),
-                    "worst": (r["worst"] or {}).get("symbol"), "worst_sol": (r["worst"] or {}).get("net_pnl_sol")},
+        "missed": slow["missed"], "recap": slow["recap"], "slow_age_s": round(time.monotonic() - _slow_cache["at"], 1),
         "rules": {"size_pct": CONFIG.compounder_pct or CONFIG.position_size_pct,
                   "compounder": CONFIG.compounder_pct > 0, "goal_sol": CONFIG.goal_stop_sol,
                   "stop": CONFIG.stop_loss_pct,

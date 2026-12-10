@@ -165,3 +165,13 @@ def test_total_loss_limit_zero_is_off(monkeypatch):
     db.log_exit("BigLoss", "BL", "stop_loss", 1.0, -90.0, gross_pnl_sol=-5.0)
     monkeypatch.setattr(loop, "CONFIG", dataclasses.replace(loop.CONFIG, total_loss_limit_pct=0.0))
     assert not loop.total_loss_hit()
+
+
+def test_report_best_worst_use_gross_when_live_has_no_costs(fakes):
+    # Live exits often have no cost estimate (net_pnl_sol None); best/worst must still differ.
+    db.log_exit("AAA", "WIN", "trailing_stop", 1.0, 24, mode="live", size_sol=0.04, gross_pnl_sol=0.0088)
+    db.log_exit("BBB", "LOSE", "hard_stop", 1.0, -42, mode="live", size_sol=0.14, gross_pnl_sol=-0.0594)
+    r = report.build("live")
+    assert r["best"]["symbol"] == "WIN" and r["best"]["pnl_sol"] == pytest.approx(0.0088)
+    assert r["worst"]["symbol"] == "LOSE" and r["worst"]["pnl_sol"] == pytest.approx(-0.0594)
+    assert "WIN +0.00880" in report.format_text(r)

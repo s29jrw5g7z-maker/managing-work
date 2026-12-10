@@ -40,14 +40,14 @@ def _rate_limited_body(resp: httpx.Response) -> bool:
 WRITES = {"sendTransaction"}  # never sent twice: a timeout does not mean it did not land
 
 
-async def _post(client: httpx.AsyncClient, method: str, params: list) -> httpx.Response:
+async def _post(client: httpx.AsyncClient, method: str, params: list, url: str | None = None) -> httpx.Response:
     """One POST; a read that timed out or lost its connection is asked once more
     (2026-12-09 audit: one dropped socket failed a whole guard pass or COPY's vote).
     A write is never sent twice: a timeout does not mean it did not land."""
     tries = 1 if method in WRITES else 2
     for attempt in range(tries):
         try:
-            return await client.post(CONFIG.solana_rpc_url, timeout=15,
+            return await client.post(url or CONFIG.solana_rpc_url, timeout=15,
                                      json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
         except httpx.TransportError as exc:
             if attempt + 1 >= tries:
@@ -58,15 +58,46 @@ async def _post(client: httpx.AsyncClient, method: str, params: list) -> httpx.R
     raise RPCError(f"RPC {method}: no answer")
 
 
-async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
+FALLBACK_USED = {"n": 0}   # reads answered by the second RPC since start (dashboard/log only)
+
+
+def _busy(resp: httpx.Response) -> bool:
+    return resp.status_code in (429, 502, 503, 504) or (resp.status_code == 200 and _rate_limited_body(resp))
+
+
+async def _ask(client: httpx.AsyncClient, method: str, params: list, url: str) -> httpx.Response:
     for wait in (*RATE_LIMIT_WAITS, None):
-        resp = await _post(client, method, params)
+        resp = await _post(client, method, params, url)
         if wait is not None and resp.status_code == 200 and _rate_limited_body(resp):
             await asyncio.sleep(wait)  # some providers answer a rate limit as HTTP 200 with error -32429
             continue
         if resp.status_code != 429 or wait is None:
             break
         await asyncio.sleep(wait)
+    return resp
+
+
+async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
+    """Asks the first RPC; a read it cannot answer (rate limit, 5xx, dropped
+    connection) goes to the second RPC (SOLANA_RPC_URL_2). Writes only ever go
+    to the first: a timeout does not mean a transaction did not land."""
+    second = CONFIG.solana_rpc_url_2 if method not in WRITES else ""
+    try:
+        resp = await _ask(client, method, params, CONFIG.solana_rpc_url)
+    except RPCError:
+        if not second:
+            raise
+        resp = None
+    if second and (resp is None or _busy(resp)):
+        try:
+            alt = await _ask(client, method, params, second)
+        except RPCError:
+            alt = None
+        if alt is not None and not _busy(alt):
+            FALLBACK_USED["n"] += 1
+            resp = alt
+        elif resp is None:
+            raise RPCError(f"RPC {method}: beide RPC's gaven geen antwoord")
     if resp.status_code != 200:
         raise RPCError(f"RPC {method}: HTTP {resp.status_code}")
     try:

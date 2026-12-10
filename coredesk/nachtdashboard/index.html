@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grok Bot Desk – nachtdashboard</title>
+<meta name="claude:search" content="Mobiel nachtdashboard voor een memecoin-tradingbot met zes agents. Toont saldo, equity-lijn met pauzegrens, winst- en verliestrades, winrate, open posities, een logger en een nachtrapport. Draait als demo met nep-data of leest een geplakte botlog; de handelsregels zijn instelbaar.">
+<style>
+:root{--bg:#F1F3F2;--surface:#FFFFFF;--ink:#14232B;--muted:#5C6B72;--rule:#D8DEDB;--gain:#16794F;--loss:#B8352A;--warn:#9A6200;--accent:#1D4E89;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1619;--surface:#152127;--ink:#E7EEEC;--muted:#8FA0A6;--rule:#26363D;--gain:#4CC38A;--loss:#F0786C;--warn:#E3B04B;--accent:#7FB0E8;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0E1619;--surface:#152127;--ink:#E7EEEC;--muted:#8FA0A6;--rule:#26363D;--gain:#4CC38A;--loss:#F0786C;--warn:#E3B04B;--accent:#7FB0E8;color-scheme:dark}
+*,*::before,*::after{box-sizing:inherit;min-width:0}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%;overflow-x:clip}
+.wrap{max-width:560px;margin:0 auto;padding:14px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+h1{font-size:17px;margin:0;font-weight:650;letter-spacing:-.01em}
+.chip{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--rule);color:var(--muted);white-space:nowrap}
+.chip.warn{color:var(--warn);border-color:var(--warn)}
+.hero{background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:16px 16px 10px}
+.eq{font:600 clamp(36px,11vw,44px)/1.05 "Iowan Old Style","Palatino Linotype",Georgia,serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.sub{display:flex;gap:4px 14px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:4px}
+.sub span{white-space:nowrap}
+.up{color:var(--gain)}.down{color:var(--loss)}
+svg{display:block;width:100%;height:auto;margin-top:8px}
+.bar{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;padding:9px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--surface);color:var(--ink);cursor:pointer;min-height:44px}
+button.main{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;flex:1}
+button:focus-visible,summary:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{border-top:1px solid var(--rule);padding:14px 0 4px;margin-top:14px}
+h2{font-size:14px;margin:0 0 8px;font-weight:650}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px;text-align:left}
+.tiles div{font-size:12px;color:var(--muted)}
+.tiles b{display:block;font-size:19px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.row:last-child{border-bottom:0}
+.row span:last-child{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;margin-bottom:6px}
+.tabs button{padding:5px 12px;min-height:36px;font-size:13px}
+.tabs button[aria-pressed="true"]{border-color:var(--ink);font-weight:600}
+ul{list-style:none;margin:0;padding:0;max-height:340px;overflow-y:auto}
+li{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;padding:4px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+li i{font-style:normal;color:var(--muted)}
+.t-ENTER,.t-PARTIAL{color:var(--accent)}.t-VETO,.t-PAUSE,.t-SKIPPED{color:var(--warn)}.t-EXIT b{color:var(--ink)}
+.t-FILTERED,.t-REJECT{color:var(--muted)}
+details{border-top:1px solid var(--rule);margin-top:14px;padding-top:12px}
+summary{cursor:pointer;font-weight:650;font-size:14px;min-height:28px}
+textarea,input{width:100%;font:16px/1.4 ui-monospace,Menlo,monospace;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:10px;margin:8px 0}
+textarea{min-height:130px;resize:vertical;font-size:13px}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.rules label{font-size:13px;color:var(--muted);display:block;margin-top:6px}
+.rules input{margin:4px 0 0}
+.note{color:var(--muted);font-size:13px;margin:6px 0}
+.empty{color:var(--muted);font-size:13px;padding:6px 0}
+.ok{color:var(--gain);font-size:13px;min-height:18px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Grok Bot Desk</h1><span class="chip" id="chip">Demo met nep-data</span></header>
+
+<div class="hero">
+  <div class="eq" id="eq">$70.00</div>
+  <div class="sub"><span id="delta">+$0.00 (0.0%)</span><span id="unr">Open 0.00</span><span id="peak">Piek $70.00</span><span id="dd">Daling 0.0%</span><span id="clock">23:00</span></div>
+  <svg id="chart" viewBox="0 0 320 120" role="img" aria-label="Equity-lijn met pauzegrens"></svg>
+  <div class="bar"><button class="main" id="go">Start demo</button><button id="spd">Snelheid ×1</button><button id="rst">Reset</button></div>
+</div>
+
+<section>
+  <div class="tiles">
+    <div><b id="w">0</b>winst</div>
+    <div><b id="l">0</b>verlies</div>
+    <div><b id="wr">–</b>winrate</div>
+    <div><b id="pf">–</b>winstfactor</div>
+    <div><b id="o">0/2</b>open</div>
+    <div><b id="v">0</b>veto’s</div>
+  </div>
+</section>
+
+<section>
+  <h2>Agents</h2>
+  <div id="agents"></div>
+</section>
+
+<section>
+  <h2>Open posities</h2>
+  <div id="open"></div>
+</section>
+
+<section>
+  <h2>Log</h2>
+  <div class="tabs"><button data-tab="all" aria-pressed="true">Logger</button><button data-tab="debate" aria-pressed="false">Debat</button><button data-tab="trades" aria-pressed="false">Trades</button></div>
+  <ul id="log"></ul>
+</section>
+
+<section>
+  <h2>Nachtrapport</h2>
+  <div id="recap"></div>
+  <div class="bar"><button id="copy">Kopieer nachtrapport</button></div>
+  <div class="ok" id="copied" aria-live="polite"></div>
+</section>
+
+<details>
+  <summary>Regels van je bot</summary>
+  <p class="note">Zet hier dezelfde regels als in je echte bot. De demo, de pauzelijn en de agents volgen ze direct.</p>
+  <div class="rules">
+    <label>Positie, % van saldo<input id="r-size" type="number" inputmode="decimal" min="1" max="100" step="0.5"></label>
+    <label>Max. open posities<input id="r-max" type="number" inputmode="numeric" min="1" max="10" step="1"></label>
+    <label>Stop-loss, %<input id="r-stop" type="number" inputmode="decimal" min="1" max="90" step="0.5"></label>
+    <label>Trailing stop vanaf, %<input id="r-trail" type="number" inputmode="decimal" min="1" max="500" step="1"></label>
+    <label>Pauze bij daling, %<input id="r-brk" type="number" inputmode="decimal" min="5" max="90" step="1"></label>
+    <label>Min. analistscore<input id="r-score" type="number" inputmode="decimal" min="0" max="1" step="0.05"></label>
+  </div>
+</details>
+
+<details>
+  <summary>Plak de log van je eigen bot</summary>
+  <p class="note">Dit dashboard is niet gekoppeld aan je wallet of bot. Het toont alleen wat je hier plakt. Eén regel per gebeurtenis:</p>
+  <p class="note"><code>[23:21:03] ENTER — $BUN, 2 signalen | 0.35 SOL (~$28) | 0.0000412 | -</code></p>
+  <textarea id="paste" placeholder="[23:14:02] FILTERED — liquiditeit $28k &lt; $40k | - | - | -&#10;[23:21:03] ENTER — $BUN, 2 signalen | 0.35 SOL (~$28) | 0.0000412 | -&#10;[23:34:18] PARTIAL — $BUN 40% verkocht op 2x | 0.14 SOL | 0.0000824 | +$14.20&#10;[23:52:40] EXIT — $BUN trailing stop | 0.21 SOL | 0.0000700 | +$9.10"></textarea>
+  <label class="note" for="start">Startbedrag in dollars</label>
+  <input id="start" inputmode="decimal" value="70">
+  <div class="bar"><button class="main" id="imp">Dashboard bijwerken</button></div>
+  <p class="note">PARTIAL- en EXIT-regels worden aan de juiste positie gekoppeld via het $TICKER in de regel. Zonder ticker gaat het naar de oudste open positie.</p>
+</details>
+
+<details>
+  <summary>Live koppeling</summary>
+  <p class="note">Nog niet actief. Het plan: je bot schrijft elke gebeurtenis als rij in een Google Sheet (via een Zap). Dit dashboard leest die sheet dan elke minuut via je Zapier-koppeling, zonder plakken.</p>
+  <p class="note">Dit wordt aangezet zodra Google Sheets in Zapier verbonden is.</p>
+</details>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const R=(a,b)=>a+Math.random()*(b-a);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const pad=n=>(n<10?'0':'')+n;
+const usd=v=>(v<0?'−':'')+'$'+Math.abs(v).toFixed(2);
+const sgn=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const TICK=['BUN','DOOD','YOLO','HAMSTER','BONKZ','SCOPE','JEANPHIL','CHILLAPE','KURO','LOOP','CALLDOG','BRICK'];
+const KILLS=['mint niet ingetrokken','top 10 houdt 41%','liquiditeit $28k < $40k','dev houdt 6% > 3%','LP niet verbrand'];
+const BEAR=['dev-wallet is nieuw en gefinancierd via een mixer','top 10 houdt meer dan 20%','volume komt van 3 wallets','LP-lock korter dan 30 dagen','verkoopdruk neemt toe','gebundelde launch-blokken'];
+const DEF={size:8,max:2,stop:6,trail:12,brk:30,score:.6};
+let RU=Object.assign({},DEF);
+try{const saved=JSON.parse(store.get('gbd-rules')||'null');if(saved)for(const k in DEF)if(typeof saved[k]==='number'&&isFinite(saved[k]))RU[k]=saved[k]}catch(e){}
+let S,timer=null,speed=1,tab='all';
+
+function startEq(){const v=parseFloat(($('#start').value||'70').replace(',','.'));return isNaN(v)||v<=0?70:v}
+function fresh(eq){S={start:eq,eq:eq,peak:eq,curve:[eq],wins:0,losses:0,gross:0,grossLoss:0,scanned:0,killed:0,vetoed:0,open:[],closed:[],log:[],paused:false,tick:0,src:'demo',score:null}}
+function clock(){const m=(23*60+S.tick)%1440;return pad(Math.floor(m/60))+':'+pad(m%60)}
+function log(type,text,t){S.log.unshift({t:t||clock(),type:type,text:text});if(S.log.length>200)S.log.pop()}
+function record(sym,pnl){S.closed.push({sym:sym,pnl:pnl});if(pnl>=0){S.wins++;S.gross+=pnl}else{S.losses++;S.grossLoss-=pnl}}
+
+function outcome(){const r=Math.random();
+  if(r<.52)return{out:-(RU.stop+1),kind:'stop −'+RU.stop+'% met slippage'};
+  if(r<.80)return{out:R(RU.trail*.5,RU.trail*1.7),kind:'trailing stop na +'+RU.trail+'%'};
+  if(r<.90)return{out:R(50,150),kind:'runner'};
+  return{out:-R(40,90),kind:'rug, stop overgeslagen'}}
+
+function breaker(){if(!S.paused&&S.eq<=S.peak*(1-RU.brk/100)){S.paused=true;log('PAUSE','daling −'+RU.brk+'% vanaf piek, geen nieuwe buys')}}
+
+function closeP(p){const pnl=p.size*p.out/100;S.eq+=pnl;S.peak=Math.max(S.peak,S.eq);
+  record(p.sym,pnl);S.open.splice(S.open.indexOf(p),1);
+  log('EXIT','$'+p.sym+' '+p.kind+' | '+usd(p.size)+' | '+sgn(pnl));breaker()}
+
+function debate(){
+  const sym=pick(TICK),rs=BEAR.slice().sort(()=>Math.random()-.5).slice(0,3);
+  const un=rs.filter(()=>Math.random()>.8);
+  log('BEAR','$'+sym+': '+rs[0]+' (+2 andere redenen)');
+  if(un.length){S.vetoed++;log('VETO','$'+sym+': onweerlegd, '+un[0]);return}
+  const sc=R(.45,.92);S.score=sc;
+  if(sc<RU.score){log('ANALYST','$'+sym+': 3/3 weerlegd, score '+sc.toFixed(2)+' is onder '+RU.score.toFixed(2)+', geen buy');return}
+  log('ANALYST','$'+sym+': 3/3 weerlegd, score '+sc.toFixed(2));
+  const o=outcome(),size=S.eq*RU.size/100;
+  S.open.push({sym:sym,size:size,age:0,dur:Math.round(R(3,9)),pct:0,out:o.out,kind:o.kind});
+  log('ENTER','$'+sym+' | '+usd(size)+' | '+RU.size+'% van saldo')}
+
+function step(){
+  if(S.tick>=480){stop();log('INFO','Sessie afgelopen om 07:00');render();return}
+  S.tick++;
+  const n=Math.round(R(25,90)),surv=Math.random()<.55?1:0;S.scanned+=n;S.killed+=n-surv;
+  if(Math.random()<.5)log('FILTERED','$'+pick(TICK)+': '+pick(KILLS));
+  S.open.forEach(p=>{p.age++;const f=Math.min(1,p.age/p.dur);p.pct=p.out*f+R(-1.5,1.5)*(1-f)});
+  S.open.slice().forEach(p=>{if(p.age>=p.dur)closeP(p)});
+  if(surv&&!S.paused&&S.open.length<RU.max)debate();
+  S.curve.push(S.eq);if(S.curve.length>300)S.curve.shift();
+  render()}
+
+function start(){if(S.src!=='demo'||S.tick>=480)fresh(startEq());stop();timer=setInterval(step,1200/speed);$('#go').textContent='Pauzeer demo';render()}
+function stop(){if(timer){clearInterval(timer);timer=null}$('#go').textContent='Start demo'}
+
+// Bedrag uit tekst: "+$14.20", "−$4.20", "$-4.20", "$28k", "$14,20"
+function money(s){const re=/([+\-−–])?\s*\$\s*([+\-−–])?\s*(\d[\d.,]*)\s*([kK])?/g;let m;
+  while((m=re.exec(s||''))){let n=m[3];
+    if(/^\d+,\d{1,2}$/.test(n))n=n.replace(',','.');else n=n.replace(/,/g,'');
+    let v=parseFloat(n);if(isNaN(v))continue;if(m[4])v*=1000;
+    const sg=m[1]||m[2];return sg&&sg!=='+'?-v:v}
+  return null}
+function symOf(s){const m=(s||'').match(/\$([A-Za-z][A-Za-z0-9]*)/);return m?m[1].toUpperCase():null}
+function findOpen(sym){if(sym){const i=S.open.findIndex(p=>p.sym.toUpperCase()===sym);if(i>=0)return i}return S.open.length?0:-1}
+
+function importLog(text,eq){
+  fresh(eq);S.src='import';stop();
+  text.split(/\r?\n/).forEach(raw=>{
+    const m=raw.match(/^\s*\[(\d\d:\d\d(?::\d\d)?)\]\s*([A-Za-z]+)\s*[—–:\-]+\s*(.*)$/);if(!m)return;
+    const type=m[2].toUpperCase(),rest=m[3],parts=rest.split('|').map(s=>s.trim());
+    const pnl=parts.length>1?money(parts[parts.length-1]):null,sym=symOf(parts[0]);let i;
+    if(type==='FILTERED'||type==='REJECT'){S.scanned++;S.killed++}
+    else if(type==='VETO'||(type==='BEAR'&&/veto/i.test(rest))){S.vetoed++}
+    else if(type==='ANALYST'){const sc=rest.match(/score\s*([01](?:[.,]\d+)?)/i);if(sc)S.score=parseFloat(sc[1].replace(',','.'))}
+    else if(type==='ENTER'){S.scanned++;S.open.push({sym:sym||'positie',size:money(parts[1])||0,pnl:0,age:0,pct:0})}
+    else if(type==='PARTIAL'){i=findOpen(sym);if(pnl!==null){S.eq+=pnl;if(i>=0)S.open[i].pnl+=pnl}}
+    else if(type==='EXIT'){i=findOpen(sym);const p=i>=0?S.open.splice(i,1)[0]:null;if(pnl!==null)S.eq+=pnl;
+      record(p?p.sym:(sym||'positie'),(p?p.pnl:0)+(pnl||0))}
+    else if(type==='PAUSE'){S.paused=true}
+    if(pnl!==null&&(type==='PARTIAL'||type==='EXIT')){S.peak=Math.max(S.peak,S.eq);S.curve.push(S.eq)}
+    log(type,rest.replace(/\s*\|\s*/g,' | '),m[1])});
+  breaker();render()}
+
+function chart(){
+  const c=S.curve,br=S.peak*(1-RU.brk/100);let lo=Math.min(Math.min(...c),br),hi=Math.max(Math.max(...c),S.peak);const pd=(hi-lo)*.12||1;
+  lo-=pd;hi+=pd;
+  const y=v=>112-((v-lo)/(hi-lo))*104,x=i=>c.length<2?160:i/(c.length-1)*320;
+  const d=c.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join('');
+  const last=c[c.length-1];
+  $('#chart').innerHTML='<line x1="0" x2="320" y1="'+y(br).toFixed(1)+'" y2="'+y(br).toFixed(1)+'" stroke="var(--warn)" stroke-width="1" stroke-dasharray="4 4"/>'+
+   '<text x="318" y="'+(y(br)-4).toFixed(1)+'" text-anchor="end" font-size="9" fill="var(--warn)">pauze bij −'+RU.brk+'% vanaf piek</text>'+
+   '<path d="'+d+'" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>'+
+   '<circle cx="'+x(c.length-1).toFixed(1)+'" cy="'+y(last).toFixed(1)+'" r="2.6" fill="var(--ink)"/>'}
+
+const row=(a,b)=>'<div class="row"><span>'+a+'</span><span>'+b+'</span></div>';
+function unreal(){return S.src==='demo'?S.open.reduce((a,p)=>a+p.size*p.pct/100,0):0}
+
+function recapData(){let best=null,worst=null;S.closed.forEach(t=>{if(!best||t.pnl>best.pnl)best=t;if(!worst||t.pnl<worst.pnl)worst=t});
+  const n=S.wins+S.losses;
+  return{best:best,worst:worst,wr:n?Math.round(S.wins/n*100)+'%':'–',pf:S.grossLoss>0?(S.gross/S.grossLoss).toFixed(2):(S.gross>0?'∞':'–')}}
+
+function render(){
+  const d=S.eq-S.start,dd=S.peak>0?(S.peak-S.eq)/S.peak*100:0,ch=S.start?d/S.start*100:0,u=unreal();
+  $('#eq').textContent=usd(S.eq);
+  $('#delta').innerHTML='<span class="'+(d>=0?'up':'down')+'">'+sgn(d)+' ('+(ch>=0?'+':'−')+Math.abs(ch).toFixed(1)+'%)</span>';
+  $('#unr').textContent=S.open.length&&S.src==='demo'?'Open '+sgn(u):'Open –';
+  $('#peak').textContent='Piek '+usd(S.peak);$('#dd').textContent='Daling '+dd.toFixed(1)+'%';
+  $('#clock').textContent=S.src==='demo'?(S.tick?clock():'23:00'):'jouw log';
+  const c2=$('#chip');c2.textContent=S.paused?'Gepauzeerd, drawdown':(S.src==='demo'?'Demo met nep-data':'Jouw log');c2.className='chip'+(S.paused?' warn':'');
+  chart();
+  const rd=recapData();
+  $('#w').textContent=S.wins;$('#l').textContent=S.losses;$('#wr').textContent=rd.wr;$('#pf').textContent=rd.pf;
+  $('#o').textContent=S.open.length+'/'+RU.max;$('#v').textContent=S.vetoed;
+  const kp=S.scanned?(S.killed/S.scanned*100).toFixed(0):'0';
+  $('#agents').innerHTML=row('Scout',S.scanned+' pairs gescand')+row('Filter',S.killed+' gedood ('+kp+'%)')+row('Bear',S.vetoed+' veto’s')+
+    row('Analyst',S.score===null?'wacht':'laatste score '+S.score.toFixed(2)+' (min. '+RU.score.toFixed(2)+')')+
+    row('Executor',S.open.length+'/'+RU.max+' posities, '+RU.size+'% per positie')+row('Risk',S.paused?'PAUZE':'stop −'+RU.stop+'%, trail na +'+RU.trail+'%');
+  $('#open').innerHTML=S.open.length?S.open.map(p=>{
+    const r=S.src==='demo'?'<span class="'+(p.pct>=0?'up':'down')+'">'+(p.pct>=0?'+':'−')+Math.abs(p.pct).toFixed(1)+'%</span> na '+p.age+' min':(p.pnl?'al '+sgn(p.pnl)+' gerealiseerd':'open');
+    return row('$'+esc(p.sym)+' '+usd(p.size),r)}).join(''):'<div class="empty">Geen open posities.</div>';
+  const f=tab==='debate'?/^(BEAR|ANALYST|VETO)$/:tab==='trades'?/^(ENTER|PARTIAL|EXIT|PAUSE)$/:null;
+  const rows=S.log.filter(e=>!f||f.test(e.type)).slice(0,40);
+  $('#log').innerHTML=rows.length?rows.map(e=>'<li class="t-'+esc(e.type)+'"><i>['+esc(e.t)+']</i> '+esc(e.type)+' — '+esc(e.text)+'</li>').join(''):'<li class="empty">Nog niets gelogd. Start de demo of plak een log.</li>';
+  $('#recap').innerHTML=row('Start → nu',usd(S.start)+' → '+usd(S.eq))+row('Trades',S.closed.length+' ('+S.wins+' winst, '+S.losses+' verlies)')+
+    row('Winrate · winstfactor',rd.wr+' · '+rd.pf)+row('Daling vanaf piek, nu',dd.toFixed(1)+'%'+(S.paused?' (gepauzeerd)':''))+
+    row('Beste trade',rd.best?'$'+esc(rd.best.sym)+' '+sgn(rd.best.pnl):'–')+row('Slechtste trade',rd.worst?'$'+esc(rd.worst.sym)+' '+sgn(rd.worst.pnl):'–')}
+
+function recapText(){const rd=recapData(),d=S.eq-S.start;
+  return['Grok Bot Desk – nachtrapport ('+(S.src==='demo'?'demo':'jouw log')+')',
+    'Saldo: '+usd(S.start)+' → '+usd(S.eq)+' ('+sgn(d)+')',
+    'Trades: '+S.closed.length+' ('+S.wins+' winst, '+S.losses+' verlies), winrate '+rd.wr+', winstfactor '+rd.pf,
+    'Veto’s: '+S.vetoed+', gefilterd: '+S.killed,
+    'Beste: '+(rd.best?'$'+rd.best.sym+' '+sgn(rd.best.pnl):'–')+' · slechtste: '+(rd.worst?'$'+rd.worst.sym+' '+sgn(rd.worst.pnl):'–'),
+    S.paused?'Status: gepauzeerd na −'+RU.brk+'% vanaf piek':'Status: actief'].join('\n')}
+
+function syncRules(){['size','max','stop','trail','brk','score'].forEach(k=>{$('#r-'+k).value=RU[k]})}
+['size','max','stop','trail','brk','score'].forEach(k=>{$('#r-'+k).addEventListener('change',e=>{
+  const v=parseFloat(String(e.target.value).replace(',','.'));if(!isNaN(v)&&v>0){RU[k]=k==='max'?Math.round(v):v;store.set('gbd-rules',JSON.stringify(RU))}
+  syncRules();render()})});
+
+$('#go').onclick=()=>{timer?(stop(),render()):start()};
+$('#spd').onclick=function(){speed=speed===1?4:1;this.textContent='Snelheid ×'+speed;if(timer){clearInterval(timer);timer=setInterval(step,1200/speed)}};
+$('#rst').onclick=()=>{stop();fresh(startEq());render()};
+$('#imp').onclick=()=>{store.set('gbd-paste',$('#paste').value);store.set('gbd-start',$('#start').value);importLog($('#paste').value,startEq());window.scrollTo(0,0)};
+$('#copy').onclick=()=>{const t=recapText(),ok=$('#copied');
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>{ok.textContent='Gekopieerd.'},()=>{ok.textContent='Kopiëren lukte niet. Selecteer de tekst hierboven handmatig.'})}
+  else ok.textContent='Kopiëren wordt hier niet ondersteund.';setTimeout(()=>{ok.textContent=''},4000)};
+document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>{tab=b.getAttribute('data-tab');document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));render()}});
+
+const sp=store.get('gbd-paste'),ss=store.get('gbd-start');
+if(ss)$('#start').value=ss;if(sp)$('#paste').value=sp;
+syncRules();fresh(startEq());render();
+}
+</script>
+</body>
+</html>

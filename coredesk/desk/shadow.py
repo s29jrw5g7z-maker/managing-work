@@ -66,11 +66,20 @@ async def resolve_once() -> int:
 
 
 async def shadow_loop() -> None:
+    passes = 0
     while True:
         try:
             await resolve_once()
         except Exception as exc:  # noqa: BLE001
             logger.info("shadow pass failed: %s", type(exc).__name__)
+        if passes % 12 == 0:  # about once an hour: the vote-rule paper test in the log
+            try:
+                from . import votetest
+                with db.connect() as conn:
+                    logger.info(votetest.log_line(votetest.from_db(conn)))
+            except Exception as exc:  # noqa: BLE001  information only
+                logger.info("votetest failed: %s", type(exc).__name__)
+        passes += 1
         await asyncio.sleep(POLL_SECONDS)
 
 

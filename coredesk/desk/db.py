@@ -119,7 +119,26 @@ def connect():
         conn.close()
 
 
+# Indexes for the dashboard's per-refresh reads (2026-12-09: no index at all, so every
+# refresh scanned whole tables; on three synthetic busy days that cost about 90 ms of SQL).
+INDEXES = """
+CREATE INDEX IF NOT EXISTS ix_events_kind_ts ON events(kind, ts);
+CREATE INDEX IF NOT EXISTS ix_votes_ts ON votes(ts);
+CREATE INDEX IF NOT EXISTS ix_votes_mint ON votes(mint);
+CREATE INDEX IF NOT EXISTS ix_scans_ts_mint ON scans(ts, mint);
+CREATE INDEX IF NOT EXISTS ix_decisions_ts ON decisions(ts, stage, outcome, mint);
+CREATE INDEX IF NOT EXISTS ix_shadow_ts ON shadow(ts);
+CREATE INDEX IF NOT EXISTS ix_exits_ts ON exits(ts);
+CREATE INDEX IF NOT EXISTS ix_orders_mint_ts ON orders(mint, ts);
+"""
+_initialized: set[str] = set()
+
+
 def init_db() -> None:
+    """Creates the tables once per process and database file. The dashboard used to run this
+    (a write) on every refresh through report.build."""
+    if CONFIG.db_path in _initialized and Path(CONFIG.db_path).exists():
+        return
     with connect() as conn:
         conn.executescript(SCHEMA)
         try:  # added 2026-12-09: half sold at the take-profit, the rest runs
@@ -130,6 +149,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE exits ADD COLUMN source TEXT")
         except sqlite3.OperationalError:
             pass
+        conn.executescript(INDEXES)
+    _initialized.add(CONFIG.db_path)
 
 
 def _j(obj) -> str:

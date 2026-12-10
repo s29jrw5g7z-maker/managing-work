@@ -25,7 +25,9 @@ def build(mode: str = "paper", since_ts: float = 0.0) -> dict:
         passed = conn.execute("SELECT COUNT(DISTINCT mint) FROM decisions WHERE stage='guard' AND outcome='pass' "
                               "AND ts>=?", (since_ts,)).fetchone()[0]
     rows = [dict(e) for e in exits]
-    val = [(e["net_pnl_sol"] if e["net_pnl_sol"] is not None else e["gross_pnl_sol"] or 0.0) for e in rows]
+    for e in rows:  # live exits often have no cost estimate: fall back to the gross result
+        e["pnl_sol"] = e["net_pnl_sol"] if e["net_pnl_sol"] is not None else (e["gross_pnl_sol"] or 0.0)
+    val = [e["pnl_sol"] for e in rows]
     net = sum(val)
     wins = [v for v in val if v > 0]
     losses = [v for v in val if v <= 0]
@@ -33,8 +35,8 @@ def build(mode: str = "paper", since_ts: float = 0.0) -> dict:
     by_reason: dict[str, int] = {}
     for e in rows:
         by_reason[e["reason"]] = by_reason.get(e["reason"], 0) + 1
-    best = max(rows, key=lambda e: e["net_pnl_sol"] or 0.0, default=None)
-    worst = min(rows, key=lambda e: e["net_pnl_sol"] or 0.0, default=None)
+    best = max(rows, key=lambda e: e["pnl_sol"], default=None)
+    worst = min(rows, key=lambda e: e["pnl_sol"], default=None)
     stack = CONFIG.stack_size_sol
     return {
         "mode": mode, "scanned": scanned, "passed_guard": passed, "closed": len(rows), "costed": costed,
@@ -62,8 +64,8 @@ def format_text(r: dict) -> str:
         f"Na kosten:           {r['net_sol']:+.5f} SOL",
     ]
     if r["best"]:
-        lines.append(f"Beste trade:         ${r['best']['symbol']} {r['best']['net_pnl_sol'] or 0:+.5f} SOL")
-        lines.append(f"Slechtste trade:     ${r['worst']['symbol']} {r['worst']['net_pnl_sol'] or 0:+.5f} SOL")
+        lines.append(f"Beste trade:         ${r['best']['symbol']} {r['best']['pnl_sol']:+.5f} SOL")
+        lines.append(f"Slechtste trade:     ${r['worst']['symbol']} {r['worst']['pnl_sol']:+.5f} SOL")
     if r["by_reason"]:
         lines.append("Verkocht door:       " + ", ".join(f"{k} {v}x" for k, v in sorted(r["by_reason"].items())))
     lines.append("")

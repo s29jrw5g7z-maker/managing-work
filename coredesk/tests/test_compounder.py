@@ -64,3 +64,45 @@ def test_bot_kocht_mee_only_for_this_buy():
     assert dashboard.copied_this_buy({"mint": "MAXX", "ts": 900.0}, pos) is True
     assert dashboard.copied_this_buy({"mint": "MAXX", "ts": 5000.0}, pos) is False   # bought hours earlier
     assert dashboard.copied_this_buy({"mint": "OTHER", "ts": 900.0}, pos) is False
+
+
+def _floor(monkeypatch, tmp_path, floor=0.11):
+    _cfg(monkeypatch, walletbal, floor_stop_sol=floor, floor_stop_flag_path=str(tmp_path / "FLOOR_STOP"),
+         pause_flag_path=str(tmp_path / "PAUSE"), flatten_flag_path=str(tmp_path / "FLATTEN"))
+    monkeypatch.setattr(walletbal, "open_value_sol", lambda: 0.0)
+    monkeypatch.setitem(walletbal._state, "error", None)
+
+
+def test_floor_stop_pauses_and_flattens_once(monkeypatch, tmp_path):
+    """User 2026-12-10: "Helft van balans is gelijk stoppen"."""
+    _floor(monkeypatch, tmp_path)
+    monkeypatch.setitem(walletbal._state, "sol", 0.05)
+    monkeypatch.setitem(walletbal._state, "tokens_sol", 0.17)
+    assert walletbal.check_floor_stop() is False
+    monkeypatch.setitem(walletbal._state, "tokens_sol", 0.06)
+    assert walletbal.check_floor_stop() is True
+    assert (tmp_path / "PAUSE").exists() and (tmp_path / "FLATTEN").exists()
+    (tmp_path / "PAUSE").unlink()
+    assert walletbal.check_floor_stop() is False   # same floor: never again
+    assert not (tmp_path / "PAUSE").exists()
+
+
+def test_floor_stop_ignores_a_missing_price(monkeypatch, tmp_path):
+    """DexScreener missing a coin (tokens 0) must not stop the bot while the risk loop
+    still prices the open positions above the floor."""
+    _floor(monkeypatch, tmp_path)
+    monkeypatch.setattr(walletbal, "open_value_sol", lambda: 0.16)
+    monkeypatch.setitem(walletbal._state, "sol", 0.05)
+    monkeypatch.setitem(walletbal._state, "tokens_sol", 0.0)
+    assert walletbal.check_floor_stop() is False
+
+
+def test_floor_stop_needs_a_fresh_read_and_is_off_by_default(monkeypatch, tmp_path):
+    _floor(monkeypatch, tmp_path)
+    monkeypatch.setitem(walletbal._state, "sol", 0.01)
+    monkeypatch.setitem(walletbal._state, "tokens_sol", 0.0)
+    monkeypatch.setitem(walletbal._state, "error", "RPCError")
+    assert walletbal.check_floor_stop() is False
+    _floor(monkeypatch, tmp_path, floor=0.0)
+    assert walletbal.check_floor_stop() is False
+    assert not (tmp_path / "PAUSE").exists()
