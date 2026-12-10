@@ -55,6 +55,16 @@ def test_token_ok(monkeypatch):
     assert not claudereport.token_ok("Bearer " + "x" * 30)
 
 
+def test_token_hash(monkeypatch):
+    import hashlib
+    monkeypatch.delenv("CLAUDE_REPORT_TOKEN", raising=False)
+    tok = "h" * 40
+    monkeypatch.setenv("CLAUDE_REPORT_TOKEN_SHA256", hashlib.sha256(tok.encode()).hexdigest())
+    assert claudereport.token_ok("Bearer " + tok)
+    assert not claudereport.token_ok("Bearer " + "h" * 39)
+    assert not claudereport.token_ok("Bearer " + hashlib.sha256(tok.encode()).hexdigest())
+
+
 def test_save_and_load(monkeypatch, tmp_path):
     monkeypatch.setattr(claudereport, "PATH", tmp_path / "rep.json")
     assert claudereport.load() is None
