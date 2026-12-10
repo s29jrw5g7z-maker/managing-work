@@ -1079,6 +1079,10 @@ class FastClimbSniperEngine:
 ENGINE: FastClimbSniperEngine | None = None
 
 
+START_RETRY_FIRST_S = 60
+START_RETRY_MAX_S = 600
+
+
 def current_report() -> dict | None:
     return ENGINE.get_evaluation_report() if ENGINE else None
 
@@ -1089,11 +1093,30 @@ async def fastclimb_loop(gate: Callable[[], str | None], buy_lock: asyncio.Lock)
     global ENGINE
     if not (CONFIG.fastclimb and CONFIG.live_trading):
         return
-    ENGINE = FastClimbSniperEngine(gate=gate, buy_lock=buy_lock)
-    try:
-        await ENGINE.run()
-    except Exception as exc:  # noqa: BLE001
-        logger.error("fastclimb stopped: %s", type(exc).__name__)
-        db.log_event("kill", f"Sniper gestopt: {type(exc).__name__}")
-        alerts.notify("Sniper gestopt door een fout. De rest van de bot draait door.", key="fc-stop",
-                      every_seconds=3600)
+    wait, failed = START_RETRY_FIRST_S, False
+    while True:
+        ENGINE = FastClimbSniperEngine(gate=gate, buy_lock=buy_lock)
+        try:
+            await ENGINE.run()
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            # 2026-12-10: one HTTP 429 from the RPC at startup stopped the sniper until the next
+            # deploy. Now it tries again with a growing pause; the rest of the desk runs on.
+            reason = rpc.safe_reason(exc) if isinstance(exc, rpc.RPCError) else type(exc).__name__
+            if isinstance(exc, RuntimeError) and str(exc).startswith("fastclimb:"):
+                reason = str(exc)[:160]
+            logger.error("fastclimb stopped: %s; retry in %ds", reason, wait)
+            if not failed:
+                db.log_event("kill", f"Sniper gestopt: {reason}. Hij probeert het opnieuw.")
+                alerts.notify("Sniper gestopt door een fout. Hij probeert het zelf opnieuw; de rest van de bot "
+                              "draait door.", key="fc-stop", every_seconds=3600)
+            failed = True
+        try:
+            await ENGINE.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        ENGINE.status = "WACHT"
+        await asyncio.sleep(wait)
+        wait = min(wait * 2, START_RETRY_MAX_S)

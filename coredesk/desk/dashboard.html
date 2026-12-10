@@ -505,7 +505,7 @@ function renderOverview(st){
      sol(t.sol)+" SOL", (t.pnl_pct>=0?"+":"")+Number(t.pnl_pct||0).toFixed(1)+"%", (t.sol||0)>=0?"up":"dn")));
   const sn=$("ov-sniper"); clear(sn);
   if(!ov.sniper){ $("ov-snsub").textContent="uit"; sn.appendChild(el("div","sub","Sniper draait niet (alleen live).")); return; }
-  const x=ov.sniper; $("ov-snsub").textContent="sinds herstart "+hhmm(x.since);
+  const x=ov.sniper; $("ov-snsub").textContent=x.status==="RUNNING"?"sinds herstart "+hhmm(x.since):"staat stil ("+({WACHT:"wacht op RPC, probeert opnieuw",STOPPED:"gestopt"}[x.status]||x.status)+")";
   const row=(k,v)=>{ const d=el("div","lim"); const t=el("div","t"); t.appendChild(el("b",null,k)); t.appendChild(el("span",null,v)); d.appendChild(t); sn.appendChild(d); };
   row("Nieuwe coins bekeken", String(x.seen));
   row("Gekocht", `${x.passed} (${x.passed_volume} via de volumeregel)`);
