@@ -94,3 +94,12 @@ def test_report_endpoint(monkeypatch, tmp_path):
         assert _req(base + "/api/pause", data=b'{"on": true}', headers={**auth, "X-Desk": "1"})[0] == 401
     finally:
         server.shutdown()
+
+
+def test_spent_floor_is_not_mentioned(monkeypatch):
+    # 2026-12-10: the 0.11 floor was hit and the user lifted the pause; it no longer guards,
+    # so "0.001 SOL onder de vloer" on the dashboard was wrong.
+    from desk import status
+    monkeypatch.setattr(status, "floor_spent", lambda: True)
+    r = _r(monkeypatch, free_sol=0.105, wallet_value=0.109, next_buy=0.063)
+    assert "vloer" not in r["deposit"]

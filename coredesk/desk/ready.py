@@ -44,7 +44,9 @@ def readiness(*, live: bool, free_sol: float | None, next_buy: float | None, wal
     ]
     tech_ok = all(c["ok"] for c in tech)
     money_ok = free_sol is not None and bool(next_buy) and free_sol >= next_buy
-    floor_room = None if wallet_value is None or CONFIG.floor_stop_sol <= 0 else wallet_value - CONFIG.floor_stop_sol
+    from .status import floor_spent  # a floor already hit (pause lifted) no longer guards anything
+    floor_room = (None if wallet_value is None or CONFIG.floor_stop_sol <= 0 or floor_spent()
+                  else wallet_value - CONFIG.floor_stop_sol)
     money = _check("Genoeg SOL voor een trade", money_ok,
                    "saldo onbekend" if free_sol is None else
                    f"{free_sol:.3f} SOL vrij, een trade vraagt {next_buy:.3f}" if next_buy else
