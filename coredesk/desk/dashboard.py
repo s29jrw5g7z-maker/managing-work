@@ -362,8 +362,8 @@ def _slow_parts(conn) -> dict:
                    "bought": fr.get(("executor", "pass"), 0)},
         "recap": {k: r[k] for k in ("start_sol", "end_sol", "multiple", "scanned", "passed_guard", "closed", "wins",
                                     "losses", "net_sol", "costs_sol", "meets_paper_bar")}
-                 | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("net_pnl_sol"),
-                    "worst": (r["worst"] or {}).get("symbol"), "worst_sol": (r["worst"] or {}).get("net_pnl_sol")},
+                 | {"best": (r["best"] or {}).get("symbol"), "best_sol": (r["best"] or {}).get("pnl_sol"),
+                    "worst": (r["worst"] or {}).get("symbol"), "worst_sol": (r["worst"] or {}).get("pnl_sol")},
     }
     _slow_cache.update(at=time.monotonic(), data=data)
     return data
