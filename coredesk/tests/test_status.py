@@ -79,6 +79,18 @@ def test_verdict_goal_reached(monkeypatch, tmp_path):
     assert status.buy_verdict(None, True, 0.6, 0.3)[0] is True
 
 
+def test_verdict_floor_reached(monkeypatch, tmp_path):
+    flag = tmp_path / "FLOOR_STOP"
+    flag.write_text("0.1100")
+    _cfg(monkeypatch, goal_stop_sol=0.0, floor_stop_sol=0.11, floor_stop_flag_path=str(flag))
+    ok, why = status.buy_verdict(None, True, 0.6, 0.3)
+    assert not ok and "bodem" in why
+    names = {b["name"]: b for b in status.brakes(paused=True, flatten=False, loss_today=0.0, loss_total=0.0,
+             open_n=0, buys_hour=0, wallet_value=0.1, sniper_on=True, sniper_pause=None,
+             free_sol=0.1, next_buy=0.06)}
+    assert names["Bodem-stop"]["state"] == status.GERAAKT
+
+
 # brakes ------------------------------------------------------------------------------------
 
 def test_pause_and_flatten_states():

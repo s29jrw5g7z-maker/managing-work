@@ -60,6 +60,14 @@ def goal_reached() -> bool:
         return False
 
 
+def floor_reached() -> bool:
+    flag = Path(CONFIG.floor_stop_flag_path)
+    try:
+        return CONFIG.floor_stop_sol > 0 and flag.exists() and flag.read_text().strip() == f"{CONFIG.floor_stop_sol:.4f}"
+    except OSError:
+        return False
+
+
 def brakes(*, paused: bool, flatten: bool, loss_today: float | None, loss_total: float | None, open_n: int,
            buys_hour: int | None, wallet_value: float | None, sniper_on: bool, sniper_pause: str | None,
            free_sol: float | None, next_buy: float | None) -> list[dict]:
@@ -92,6 +100,11 @@ def brakes(*, paused: bool, flatten: bool, loss_today: float | None, loss_total:
                     "detail": f"bij {CONFIG.goal_stop_sol:.2f} SOL" + ("" if wallet_value is None else f", nu {wallet_value:.3f}")})
     else:
         out.append({"name": "Doel-stop", "state": UIT, "detail": "geen doel ingesteld"})
+    if CONFIG.floor_stop_sol > 0:
+        out.append({"name": "Bodem-stop", "state": GERAAKT if floor_reached() else (ONBEKEND if wallet_value is None else ACTIEF),
+                    "detail": f"bij {CONFIG.floor_stop_sol:.2f} SOL" + ("" if wallet_value is None else f", nu {wallet_value:.3f}")})
+    else:
+        out.append({"name": "Bodem-stop", "state": UIT, "detail": "staat uit"})
     if not sniper_on:
         out.append({"name": "Sniper", "state": UIT, "detail": "staat uit"})
     else:
@@ -111,6 +124,8 @@ def buy_verdict(kill_reason: str | None, live: bool, free_sol: float | None, nex
         return False, kill_reason
     if goal_reached():
         return False, f"doel van {CONFIG.goal_stop_sol:.2f} SOL gehaald: bot verkocht alles en pauzeert"
+    if floor_reached():
+        return False, f"bodem van {CONFIG.floor_stop_sol:.2f} SOL geraakt: bot verkocht alles en pauzeert"
     if live and free_sol is None:
         return False, "wallet-saldo onbekend: geen koop tot het weer gelezen is"
     if live and (not next_buy or free_sol < next_buy):

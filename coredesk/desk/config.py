@@ -165,6 +165,9 @@ class Config:
     # The desk sells everything and pauses itself once the wallet (SOL + open positions) is
     # worth this many SOL. 0 = off.
     goal_stop_sol: float = field(default_factory=lambda: _float("GOAL_STOP_SOL", 0.0))
+    # Floor: the desk sells everything and pauses itself once the wallet (SOL + open positions)
+    # is worth this many SOL or less (user 2026-12-10: "Helft van balans is gelijk stoppen"). 0 = off.
+    floor_stop_sol: float = field(default_factory=lambda: _float("FLOOR_STOP_SOL", 0.0))
     stop_loss_pct: float = field(default_factory=lambda: _float("STOP_LOSS_PCT", -6.0))
     trailing_trigger_pct: float = field(default_factory=lambda: _float("TRAILING_TRIGGER_PCT", 12.0))
     trailing_stop_pct: float = field(default_factory=lambda: _float("TRAILING_STOP_PCT", 6.0))
@@ -243,6 +246,8 @@ class Config:
                                                                         _data_path("GOAL_SENT")))
     goal_stop_flag_path: str = field(default_factory=lambda: os.getenv("GOAL_STOP_FLAG_PATH",
                                                                       _data_path("GOAL_STOP")))
+    floor_stop_flag_path: str = field(default_factory=lambda: os.getenv("FLOOR_STOP_FLAG_PATH",
+                                                                      _data_path("FLOOR_STOP")))
     flatten_flag_path: str = field(default_factory=lambda: os.getenv("FLATTEN_FLAG_PATH", _data_path("FLATTEN")))
     pause_flag_path: str = field(default_factory=lambda: os.getenv("PAUSE_FLAG_PATH", _data_path("PAUSE")))
     # Unix time: a pause flag older than this is removed at startup (a restart
