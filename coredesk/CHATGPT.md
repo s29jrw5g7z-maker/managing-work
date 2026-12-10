@@ -124,3 +124,10 @@ Regels:
 - Railway staat vast op één commit: een push of merge zet niets vanzelf live.
 - Laat een wijziging eerst testen (`cd coredesk && python -m pytest -q tests`) voordat je "zet live" zegt.
 - Na het bijstorten: de totaalverlies-rem telt oude verliezen mee. Beslis eerst hoe die rem moet staan.
+
+## 7. Claude Managed Agents (naslag)
+
+Samenvatting van de Claude Managed Agents-docs (overzicht, quickstart en Google Cloud), als Claude-skill:
+https://github.com/s29jrw5g7z-maker/managing-work/blob/claude/grok-bot-solana-memecoin-fz8fah/.claude/skills/managed-agents-quickstart/SKILL.md
+
+Alleen naslag: de bot gebruikt Managed Agents niet, en dit verandert niets aan het handelen.
