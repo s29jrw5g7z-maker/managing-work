@@ -1,110 +1,181 @@
 # coredesk: het totale plaatje
 
-Stand: 9 december 2026, 22:00 NL. Geschreven voor de eigenaar en voor Claude.
-Geen sleutels in dit bestand: die staan alleen in Railway.
+Stand: 10 december 2026, 12:30 NL. Geschreven voor de eigenaar.
+
+Er staan geen sleutels in dit bestand. Die horen alleen in Railway.
 
 ## 1. Wat je hebt gebouwd
 
-Een eigen Solana-memecoin-handelsbot die 24/7 draait op Railway. Hij handelt met echt geld vanuit een aparte burner-wallet.
-Hij bestaat uit drie delen die naast elkaar draaien:
+Een eigen handelsbot voor Solana-memecoins:
+- Hij draait 24/7 op Railway, een server in de cloud.
+- Hij handelt met echt geld vanuit één aparte burner-wallet. Alleen het geld in die wallet loopt risico.
+- Je volgt alles op één dashboard: https://coredesk-production.up.railway.app/
 
-1. **De desk (8 agents + core).** Zoekt coins die al een markt hebben (DexScreener, pump.fun-migraties).
-   Elke coin gaat eerst door een strenge veiligheidscheck (`desk/guard.py`); daarna stemmen 8 agents:
-   - FEED: nieuwe pairs, koopdruk
-   - RANK: trending / volume-rang
-   - SURGE: volumepiek in 5 minuten
-   - ALPHA: brede groep kopers (Helius)
-   - COPY: wallets die je volgt
-   - HOLD: verdeling holders
-   - WHALE: grote kopers (Helius)
-   - DEV: maker en bundels
+### De drie manieren waarop hij koopt
 
-   De core beslist in Python: 0 nee-stemmen en genoeg ja-stemmen. Claude mag alleen een veto geven, nooit zelf kopen.
-2. **Kopie (copy-mirror).** Volgt 12 wallets (5 uit Nansen). Koopt een verse koop van zo'n wallet na, alleen bij veel volume
-   ($100k per uur, $10k per 5 min, $30k liquiditeit).
-3. **Sniper (fastclimb).** Kijkt live naar elke nieuwe pump.fun-lancering (±30 per minuut) en koopt in de eerste seconden
-   als er genoeg echte kopers zijn (8, of 6-7 met minstens 5 SOL volume). Verkoopt snel: harde stop −25%, winst nemen vanaf +65%.
+**1. De desk: 8 agents en een core**
+- Zoekt coins die al een markt hebben (DexScreener, GeckoTerminal, pump.fun-migraties).
+- Elke coin gaat eerst door de veiligheidscheck (`desk/guard.py`). Die controleert:
+  - mint en freeze afgezet;
+  - RugCheck en LP-lock;
+  - minstens $60k liquiditeit;
+  - verkoopbaar met maximaal 3% kosten heen en terug;
+  - niet te laat instappen na een pomp.
+- Daarna stemmen 8 agents:
+  - FEED: nieuwe pairs;
+  - RANK: trending;
+  - SURGE: volumepiek;
+  - ALPHA: brede koperskring;
+  - COPY: je gevolgde wallets;
+  - HOLD: verdeling van de houders;
+  - WHALE: grote kopers;
+  - DEV: maker en bundels.
+- De core beslist in Python: 0 nee-stemmen en genoeg ja-stemmen. Claude mag alleen "nee" zeggen, nooit zelf kopen.
 
-Daaromheen:
-- **Risk-loop:** stop −6%, de helft verkopen op +30%, de rest laten lopen met trailing stop (`desk/risk.py`).
-- **Remmen:** max 5 open posities, max 6 aankopen per uur, daglimiet −80%, en de bot gaat uit bij de helft van de inzet verloren.
-- **Dashboard:** remmen, resultaat per bron, elke verkoop, sniper-trechter, pauze- en alles-verkopen-knop.
-- **Opruimen:** lege token-accounts sluiten (huur terug), spamtokens verbranden.
+**2. Kopie**
+- Volgt 12 wallets, waarvan 5 uit Nansen.
+- Koopt een verse koop van zo'n wallet na, maar alleen bij veel volume:
+  - $100k per uur;
+  - $10k per 5 minuten;
+  - $60k liquiditeit;
+  - maximaal 3% kosten.
 
-## 2. Alles wat gekoppeld is
+**3. Sniper (fastclimb)**
+- Kijkt live naar elke nieuwe pump.fun-lancering.
+- Koopt in de eerste seconden als er 8 echte kopers zijn en er maximaal 6 SOL in de curve zit.
+- Mayhem-lanceringen slaat hij over.
 
-| Wat | Waarvoor | Waar |
+### Daaromheen
+- **Verkopen** (`desk/risk.py`): stop -18%, trailing stop, de helft verkopen bij winst.
+- **Remmen:**
+  - maximaal 2 open posities;
+  - maximaal 6 aankopen per uur;
+  - daglimiet -80%;
+  - bodem-stop op de walletwaarde.
+- **Opruimen:** lege token-accounts sluiten (de huur komt terug) en spamtokens verbranden.
+- **Elk uur:** Claude kijkt in de logs en de wallet, en meldt elke transactie.
+
+### Omvang
+- Ongeveer 7.400 regels Python.
+- 42 testbestanden met 328 tests.
+- De tests draaien zonder internet en zonder sleutels.
+
+## 2. Hoe het ging (eerlijk)
+
+**Geld**
+- Ingelegd: 0,7 SOL.
+- Nu in de wallet: 0,109 SOL (ongeveer €6).
+- Bot-boekhouding: 70 verkopen, 17 met winst en 53 met verlies, samen -0,54 SOL.
+
+**Per bron**
+- **Desk (agents):** 40% groen.
+  - Winst gemiddeld +14,7%, verlies gemiddeld -12,8%.
+  - Dat is ongeveer -1,8% per trade, nog vóór kosten.
+  - Om quitte te spelen is ongeveer 47% groen nodig.
+- **Sniper:** 30 trades, 6 groen, -0,41 SOL.
+  - Mayhem-lanceringen: 4 van de 4 verloren.
+  - Lanceringen met meer dan 6 SOL in de curve: 2 van de 18 groen.
+- **Kopie:** 10 van de 10 verloren, met -2% tot -18%. Dat kwam vooral door de kosten van kopen en verkopen.
+
+**Conclusie:** zoals hij nu staat, verliest hij geld per trade. Dat ligt niet aan één pechdag. Daarom staat "Focus" nu bovenaan het dashboard.
+
+## 3. Wat er nu kapot is
+
+1. **Helius geeft op elke vraag HTTP 429** (te veel vragen of credits op). Al de eerste vraag bij het opstarten krijgt 429. Gevolgen:
+   - de sniper start niet;
+   - de holder-check (HOLD) wijst elke coin af;
+   - een transactie kan mislukken, dus mogelijk ook een verkoop.
+
+   **Oplossing:** kijk in het Helius-dashboard bij Usage. Neem een plan of maak een nieuwe sleutel, en zet die zelf in Railway.
+2. **Saldo te laag:** 0,109 SOL, terwijl een trade 0,16 SOL nodig heeft.
+3. **Sleutels in de chat:** op 10 december stonden de Helius- en de Jupiter-sleutel in de chat. Maak van allebei een nieuwe en verwijder de oude:
+   - Helius: dashboard → API Keys;
+   - Jupiter: portal.jup.ag.
+
+   Zet de nieuwe sleutels alleen in Railway.
+
+## 4. Alles wat gekoppeld is
+
+**De bot (Railway)**
+
+| Dienst | Waarvoor | Wat jij nodig hebt |
 |---|---|---|
-| GitHub `s29jrw5g7z-maker/managing-work` (openbaar) | alle code, map `coredesk/` | https://github.com/s29jrw5g7z-maker/managing-work/tree/claude/grok-bot-solana-memecoin-fz8fah/coredesk |
-| Railway (project coredesk) | draait de bot 24/7, database op een volume | railway.com, je account |
-| Dashboard | volgen, pauze, alles verkopen | https://coredesk-production.up.railway.app (met je eigen code) |
-| Burner-wallet | handelt, alleen dit geld loopt risico | FVUyou5S4BBPRRK1f4TUUGgE2BKg3YHncFUXGDGgHnau (bekijk in Phantom of solscan.io) |
-| Helius | betaalde Solana-RPC, koop- en walletdata | sleutel in Railway |
-| Jupiter | koop en verkoop, prijzen | sleutel in Railway |
-| Jito | snelle sniper-aankopen (fooi per koop) | geen account nodig |
-| pump.fun / PumpPortal | live feed van nieuwe lanceringen | gratis websocket |
-| DexScreener | prijzen, volume, liquiditeit | gratis |
-| GeckoTerminal | koersgrafiek (1-uurs-laag) | gratis |
+| GitHub `s29jrw5g7z-maker/managing-work` (openbaar) | alle code, map `coredesk/` | branch `claude/coredesk-dashboard` (live) en `claude/grok-bot-solana-memecoin-fz8fah` (kopie, PR #25) |
+| GitHub `s29jrw5g7z-maker/grok-memecoin-copybot` (privé) | reservekopie | - |
+| Railway | draait de bot, met een database op een volume | je account op railway.com |
+| Dashboard | status, Pauze, Alles verkopen, export | https://coredesk-production.up.railway.app/ (met je eigen code) |
+| Burner-wallet | handelt | FVUyou5S4BBPRRK1f4TUUGgE2BKg3YHncFUXGDGgHnau (bekijken op solscan.io) |
+| Helius | Solana-RPC, kopers- en walletdata | sleutel in Railway; geeft nu 429 |
+| Solana publieke RPC | reserve voor het lezen | gratis |
+| Jupiter | kopen, verkopen, prijzen | sleutel in Railway |
+| Jito | snelle sniper-aankopen | geen account |
+| PumpPortal | live feed van nieuwe lanceringen | gratis |
+| DexScreener, GeckoTerminal | prijs, volume, liquiditeit, grafiek | gratis |
 | RugCheck | rug-rapport, LP-lock | gratis |
-| Nansen | slimme wallets om te volgen | via Claude-connector |
-| Anthropic (Claude) | veto op aankopen | sleutel in Railway |
-| ntfy | pushberichten op je iPhone (stop, $500-doel) | app ntfy; werkt alleen als NTFY_TOPIC in Railway staat |
-| Phantom | waar je de wallet bekijkt | kan niet zelf tekenen voor de bot |
+| Anthropic (Claude) | veto op aankopen | sleutel in Railway (optioneel) |
+| ntfy | pushberichten op je iPhone | werkt alleen als `NTFY_TOPIC` in Railway staat |
+| Phantom | wallet bekijken | kan niet zelf tekenen voor de bot |
 
-Aan de Claude-kant (deze chat) zijn ook gekoppeld: Railway, GitHub, Nansen, Slack, Vercel, Zapier, Make, TinyFish.
-JupiterOne vraagt om opnieuw verbinden. Elk uur draait een controle die elke trade meldt.
+**In de Claude-chat**
+- Werkt: Railway, GitHub, Nansen, Slack, Vercel, Zapier, Make en TinyFish.
+- JupiterOne moet je opnieuw verbinden.
+- Een taak die elk uur draait, meldt transacties.
 
-De tweede bot `grokbot/` staat in dezelfde repository, maar draait nergens; hij deelt niets met coredesk.
+## 5. Wat ik zou veranderen (in volgorde)
 
-## 3. Hoe het tot nu toe ging (eerlijk)
+1. **Helius werkend krijgen.** Zonder werkende RPC werkt niets goed.
+2. **Eerst een paar dagen op papier draaien** (`LIVE_TRADING=false`), met dezelfde regels.
+   - Pas weer live als de Focus-regel op het dashboard positief is na kosten.
+   - Dat kost niets en laat zien of de regels echt werken.
+3. **Kopie uitzetten of de inzet verlagen.** 10 van de 10 verloren door de kosten. Dit doe ik alleen als jij het zegt.
+4. **Sniper met de nieuwe filters minstens 20 snipes laten meten** voordat je iets verandert.
+5. **Een nieuwe bodem-stop instellen.** De vloer van 0,11 SOL is al geraakt en gaat niet opnieuw af.
+6. **ntfy aanzetten.** Zet `NTFY_TOPIC` in Railway, dan krijg je een melding bij een stop of het doel.
 
-- Inleg: 0,5 SOL + 0,2 SOL = 0,7 SOL. Nu: 0,28 SOL. Verlies ongeveer 0,42 SOL.
-- **Sniper:** grote winnaars (Auction House +73%, GIFERATOR +78%), maar verliezers kosten −33% tot −39% omdat de koers
-  in seconden instort en de stop pas daarna verkoopt. Vandaag ongeveer 3 winnaars op 11: dat is net te weinig.
-  Tussen 19:00 en 19:19 verloor hij 5 keer op rij (−0,22 SOL).
-- **Desk (8 agents):** koopt weinig, want de filters zijn streng (liquiditeit $60k). Verliezers meestal −6% tot −13%,
-  kleine schade per trade. Weinig grote winst.
-- **Kopie:** sinds de volume-eis (16:10) koopt hij zelden; er is nog te weinig data om te zeggen of hij wint.
-- **Kosten:** elke trade kost huur (0,002 SOL, komt terug bij opruimen), fees en slippage. Bij posities van ±$8 eet dat
-  een paar procent per trade op.
+**Wat beter niet**
+- Een grotere inzet, of filters loslaten om meer te kopen.
+- Een kant-en-klare Telegram-bot je private key geven (Trojan, BonkBot, Maestro en dergelijke).
+- Bots of code van onbekende GitHub-links draaien.
+- Sleutels in een chat, notitie of gedeelde link zetten.
 
-Wat het best werkte: de grote sniper-winnaars en de strenge veiligheidschecks (kleine verliezen bij de desk).
-Wat het slechtst werkte: snel opeenvolgende sniper-verliezers.
+**Wat nog zou kunnen helpen**
 
-## 4. Wat je beter wel kunt veranderen
+| Tool | Waarvoor |
+|---|---|
+| Birdeye API | betere prijs- en holderdata dan DexScreener (betaald) |
+| Een tweede betaalde RPC (QuickNode of Shyft) | reserve als Helius hapert |
+| Cielo / GMGN (alleen kijken) | wallets vinden om te volgen; geef ze niet je key |
+| Backtest op de eigen database | regels testen op oude data voordat ze live gaan |
 
-1. **Afkoelrem voor de sniper:** na 3 verliezers op rij een uur niet snipen. Had om 19:00 ±0,1 SOL gescheeld.
-2. **Sniper weer alleen bij 8+ kopers** (volume-uitzondering uit). Meten welke van de twee vaker wint.
-3. **Rem op echte walletwaarde** in plaats van alleen geregistreerde trades: dan klopt "stop bij de helft" altijd.
-4. **Data-export voor analyse door Claude** (gebouwd, nog niet live: `/api/export`).
-5. **Logboek van alle trades per bron, met de echte SOL uit de wallet** (deels al: kolom `source`).
+## 6. ChatGPT erbij (jouw vraag van 10 december)
 
-## 5. Wat je beter niet kunt doen
+Eerder zei je "Claude geen ChatGPT". Daarom gebruikt Claude zelf geen ChatGPT en stuurt het er ook niets naartoe. Wil je ChatGPT zelf laten meekijken, dan kan dat zo, zonder risico voor je geld:
 
-- Grotere inzet zolang de sniper per saldo verliest: groter verlies, niet meer kans.
-- Filters loslaten (liquiditeit, authorities, rugcheck): dat zijn de regels die rug-pulls tegenhouden.
-- Een kant-en-klare Telegram-bot (Trojan, BonkBot, Maestro, Photon, BullX, GMGN, Axiom) je private key geven:
-  veel mensen gebruiken ze, maar je geeft je geld uit handen, en er zijn bekende hacks en neppe kopieën.
-- Code of bots van onbekende GitHub-links draaien (oplichting via "gratis sniper bots" komt veel voor).
-- Een andere assistent dan Claude code laten wijzigen in de live bot.
+1. **Code laten lezen**
+   - ChatGPT → Instellingen → Connectors (Apps) → GitHub → verbinden.
+   - Kies alleen de repo `s29jrw5g7z-maker/managing-work`.
+   - Vraag: "Lees de map coredesk op branch claude/coredesk-dashboard en leg uit hoe hij werkt."
+2. **Handelsdata laten lezen**
+   - Log in op je dashboard en open daarna in dezelfde browser `/api/export`.
+   - Sla die pagina op als bestand en upload het in ChatGPT.
+   - Er staan geen sleutels in, wel al je trades.
+3. **Dit overzicht** (`coredesk/OVERZICHT.md`) kun je ook uploaden.
 
-## 6. Wat andere bouwers vaak gebruiken (en jij nog niet)
+Geef ChatGPT nooit:
+- je sleutels;
+- je dashboard-code;
+- toegang tot Railway;
+- de wallet-key.
 
-| Tool | Waarvoor | Nut voor jou |
-|---|---|---|
-| GMGN / Axiom / Photon (websites) | handmatig traden, smart-money lijsten | goed om wallets te vinden om te volgen; niet je key geven |
-| Birdeye API | prijzen, holders, trades in één API | betere data dan DexScreener, betaald |
-| Cielo Finance | wallet-tracking met meldingen | handmatig meekijken met je gevolgde wallets |
-| Solscan / SolanaFM | transacties bekijken | gratis, controle van elke trade |
-| Bitquery / Shyft / QuickNode | data- en RPC-alternatieven | backup als Helius hapert |
-| Telegram-meldingen | trades in een chat | alternatief voor ntfy |
-| Backtesting (eigen database) | regels testen op oude data | je hebt de data al (`shadow`-tabel) |
+Laat ChatGPT ook geen code in de live bot veranderen. Dat houdt één plek verantwoordelijk.
 
-## 7. Alleen Claude (2026-12-10: "niks via ChatGPT")
+## 7. Bijstorten
 
-Alles loopt via Claude met zijn eigen connectors: GitHub voor de code, Railway voor de bot en de instellingen,
-Nansen voor wallet- en tokendata. Je dashboard (https://coredesk-production.up.railway.app) is de enige plek
-voor status, Pauze en Alles verkopen. De export (`/api/export`, ingelogd) is er voor analyse door Claude.
+**Technisch** kan het pas als Helius weer werkt. Daarvoor heeft de bot nu minstens 0,16 SOL nodig; met €15 erbij kom je op ongeveer 0,38 SOL.
 
-Niet doen: je dashboard-code, Railway-toegang, Helius- of Jupiter-sleutel of wallet-key in een chat zetten.
-Met de dashboard-code kan iemand ook op Pauze of Alles verkopen drukken.
+**Of het verstandig is:** met -1,8% per trade verwacht ik dat het geld langzaam weglekt. Mijn advies:
+1. Eerst Helius werkend.
+2. Dan een paar dagen op papier draaien.
+3. Pas bijstorten als het papierresultaat na kosten positief is.
+
+Het blijft jouw keuze. Memecoins kunnen naar nul.
