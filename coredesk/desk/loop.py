@@ -299,6 +299,7 @@ async def run_forever() -> None:
         db.log_event("info", f"COPY: {dropped} wallet van de lijst gehaald (bot-achtige trader)")
     from urllib.parse import urlparse
     second = urlparse(CONFIG.solana_rpc_url_2).hostname if CONFIG.solana_rpc_url_2 else None
+    logger.info("main RPC host: %s", urlparse(CONFIG.solana_rpc_url).hostname or "none")   # host only
     logger.info("second RPC for reads: %s", second or "none")   # host only: a key lives in path or query
     have = set(copywallets.addresses())
     logger.info("COPY follows %d wallets (Nansen %d/%d in the list)", len(have),

@@ -296,3 +296,12 @@ def test_login_form_and_controls(monkeypatch):
     finally:
         server.shutdown()
         Path(CONFIG.flatten_flag_path).unlink(missing_ok=True)
+
+
+def test_safe_reason_never_leaks_url_or_key():
+    from desk import rpc
+    assert rpc.safe_reason(rpc.RPCError("RPC getAccountInfo: HTTP 401")) == "RPC getAccountInfo: HTTP 401"
+    leak = rpc.RPCError("RPC x: https://mainnet.helius-rpc.com/?api-key=abcd1234 and " + "k" * 40)
+    out = rpc.safe_reason(leak)
+    assert "helius-rpc.com" not in out and "abcd1234" not in out and "k" * 40 not in out
+    assert rpc.safe_reason(KeyError("https://secret.example/?api-key=zzz")) == "KeyError"

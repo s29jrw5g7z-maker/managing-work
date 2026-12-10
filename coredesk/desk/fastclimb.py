@@ -443,7 +443,7 @@ class LiveExecutor:
                     self.mayhem_fee_recipient = mayhem
                 self.buyback = [Pubkey.from_bytes(raw[741 + 32 * i:773 + 32 * i]) for i in range(8)]
         except Exception as exc:  # noqa: BLE001
-            logger.warning("global lookup failed: %s", type(exc).__name__)
+            logger.warning("global lookup failed: %s", rpc.safe_reason(exc))
         if len(self.buyback) != 8 or len(set(self.buyback)) != 8 or Pubkey.default in self.buyback:
             raise RuntimeError("fastclimb: buyback fee recipients not readable from Global, refusing to trade")
         try:

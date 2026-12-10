@@ -5,6 +5,7 @@ break in quiet ways."""
 from __future__ import annotations
 
 import asyncio
+import re
 import base64
 from typing import Any
 
@@ -24,6 +25,18 @@ class RPCError(RuntimeError):
     """An RPC failure whose message never contains the RPC URL: a paid RPC
     URL (Helius) carries the API key, and error text ends up in the database
     and on the dashboard."""
+
+
+_SECRETISH = re.compile(r"(https?://\S+|api[-_]?key=\S+|[A-Za-z0-9]{32,})", re.I)
+
+
+def safe_reason(exc: BaseException) -> str:
+    """What to log for a failure: an RPCError's own text (method and HTTP status or the RPC's
+    error object, never the URL), with anything that looks like a URL or key masked anyway;
+    any other exception only by its class name."""
+    if isinstance(exc, RPCError):
+        return _SECRETISH.sub("***", str(exc))[:200]
+    return type(exc).__name__
 
 
 RATE_LIMIT_WAITS = (0.4, 1.2)  # a 429 was not processed, so asking again is safe

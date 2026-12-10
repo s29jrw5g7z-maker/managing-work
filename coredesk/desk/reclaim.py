@@ -11,7 +11,7 @@ import base64
 import logging
 import time
 
-from . import db
+from . import db, rpc
 from .config import CONFIG
 
 logger = logging.getLogger("desk.reclaim")
@@ -84,5 +84,5 @@ async def reclaim_loop() -> None:
         try:
             await reclaim_once()
         except Exception as exc:  # noqa: BLE001  never let this stop the desk
-            logger.warning("reclaim failed: %s", type(exc).__name__)
+            logger.warning("reclaim failed: %s", rpc.safe_reason(exc))
         await asyncio.sleep(EVERY_SECONDS)
