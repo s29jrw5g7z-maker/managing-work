@@ -6,11 +6,11 @@
 <meta name="theme-color" content="#05070a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Core Desk">
+<meta name="apple-mobile-web-app-title" content="Grok Bot">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
-<title>Core Desk</title>
+<title>Grok Bot</title>
 <style>
 :root{--bg:#04060a;--card:rgba(18,23,31,.72);--card2:rgba(26,32,42,.6);--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.12);
 --mut:#8a94a3;--txt:#eef2f7;--g:#2ee88a;--g2:#19c2ff;--r:#ff4d6a;--y:#ffd23f;--rad:20px}
@@ -35,6 +35,20 @@ background:linear-gradient(var(--bg) 40%,rgba(4,6,10,.6));backdrop-filter:blur(1
 .pill{font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:99px;border:1px solid var(--line2);color:var(--mut);white-space:nowrap;letter-spacing:.3px}
 .pill.live{color:#fff;background:linear-gradient(135deg,#ff4d6a,#ff8a4d);border:0;box-shadow:0 4px 16px -6px #ff4d6a}
 .pill.paper{color:var(--g);border-color:rgba(46,232,138,.35)}
+button.pill{font-family:inherit;background:none;cursor:pointer}
+.pill.off{color:var(--mut);background:rgba(255,255,255,.06);border-color:var(--line2);box-shadow:none}
+.lsw{display:flex;align-items:center;gap:12px;padding:14px 16px;margin-bottom:12px}
+.lsw-t{flex:1;min-width:0}.lsw-t b{display:block;font-size:16px;letter-spacing:-.2px}
+.lsw-t span{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.lsw.on{border-color:rgba(46,232,138,.4);box-shadow:0 0 0 1px rgba(46,232,138,.12),0 10px 30px -18px #2ee88a}
+.lsw.on .lsw-t span{color:var(--g)}
+.lsw.off{border-color:rgba(255,77,106,.35)}.lsw.off .lsw-t span{color:#ff8aa0}
+.tog{flex:none;width:62px;height:36px;border-radius:99px;border:1px solid var(--line2);background:rgba(255,255,255,.08);position:relative;padding:0;cursor:pointer;transition:background .2s}
+.tog i{position:absolute;top:3px;left:3px;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4);transition:left .2s}
+.tog[aria-checked="true"]{background:linear-gradient(135deg,#2ee88a,#19c2ff);border-color:transparent}
+.tog[aria-checked="true"] i{left:29px}
+.tog:disabled{opacity:.5}
+#cr-d summary{cursor:pointer;list-style:none}#cr-d summary::-webkit-details-marker{display:none}
 .sp{flex:1}
 .usd{font-size:46px;font-weight:800;letter-spacing:-1.5px;line-height:1.05;margin-top:6px}
 .usd small{font-size:24px;color:var(--mut);font-weight:700}
@@ -227,12 +241,16 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
 <div class="wrap">
   <div class="top">
     <div class="logo"><i></i></div>
-    <div><div class="title">Core Desk</div><div class="sub status"><span class="pulse" id="pulse"></span><span id="sub">verbinden…</span></div></div>
+    <div><div class="title">Grok Bot</div><div class="sub status"><span class="pulse" id="pulse"></span><span id="sub">verbinden…</span></div></div>
     <div class="sp"></div>
-    <span class="pill" id="mode">papier</span>
+    <button class="pill" id="mode" type="button" aria-label="Live aan of uit">papier</button>
   </div>
   <div class="ticker" id="ticker"></div>
   <div class="alert" id="alert"><b id="alert-t"></b><span id="alert-s"></span></div>
+  <div class="glass lsw" id="lsw">
+    <div class="lsw-t"><b id="lsw-h">Live handelen</b><span id="lsw-s">laden…</span></div>
+    <button class="tog" id="lsw-b" type="button" role="switch" aria-checked="false" aria-label="Live handelen aan of uit"><i></i></button>
+  </div>
   <div class="glass fx" id="fx" hidden>
     <div class="row"><span class="lab">Focus · bot per trade</span><div class="sp"></div><span class="sub" id="fx-per">totaal</span></div>
     <div class="fx-main mono" id="fx-main">–</div>
@@ -264,8 +282,8 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
 
   <div class="glass cr" id="cr" hidden>
     <div class="row"><span class="lab">Claude-agents</span><div class="sp"></div><span class="sub" id="cr-at"></span></div>
-    <b id="cr-title"></b>
-    <pre class="cr-text" id="cr-text"></pre>
+    <details id="cr-d"><summary><b id="cr-title"></b> <span class="sub" id="cr-old"></span></summary>
+    <pre class="cr-text" id="cr-text"></pre></details>
   </div>
 
   <div class="glass hero">
@@ -631,7 +649,10 @@ function renderStatus(st){
   const cr=st.claude_report, cb=$("cr");
   if(cr&&cr.text){ cb.hidden=false; $("cr-title").textContent=cr.title||"";
     $("cr-at").textContent=new Date(cr.at*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-    $("cr-text").textContent=cr.text; } else cb.hidden=true;
+    $("cr-text").textContent=cr.text;
+    const hrs=(Date.now()/1000-cr.at)/3600, d=$("cr-d"), old=hrs>3;
+    $("cr-old").textContent=old?"· oud ("+Math.round(hrs)+" uur), tik om te lezen":"";
+    if(d.dataset.at!==String(cr.at)){ d.dataset.at=String(cr.at); d.open=!old; } } else cb.hidden=true;
   $("stx-free").textContent=fmtSol(s.free_sol);
   $("stx-next").textContent=s.next_buy_sol==null?"?":(s.next_buy_sol?fmtSol(s.next_buy_sol):"geen");
   $("stx-open").textContent=`${s.open_n}/${s.open_max}`;
@@ -677,7 +698,9 @@ setInterval(()=>{ const a=$("stx-age"); if(!a) return; if(!lastOk){ a.textConten
   const s=Date.now()/1000-lastOk; a.textContent="laatste update "+Math.floor(s)+"s geleden"+(s>15?" · OUD: verbinding of server traag":"");
   a.className="stx-age"+(s>15?" stale":""); },1000);
 function render(st){
-  $("mode").textContent = st.mode==="live" ? "LIVE" : "papier"; $("mode").className = "pill " + (st.mode==="live"?"live":"paper");
+  const isLive=st.mode==="live", on=!st.paused;
+  $("mode").textContent = isLive ? (on?"LIVE AAN":"LIVE UIT") : (on?"PAPIER":"PAPIER UIT");
+  $("mode").className = "pill " + (on?(isLive?"live":"paper"):"off");
   // Headline = the real wallet (as Phantom shows it) plus open coins at their current value;
   // the desk's own bookkeeping only when there is no wallet reading (paper mode).
   const w0=st.wallet||{}, real=w0.enabled&&w0.sol!=null;
@@ -815,7 +838,7 @@ function render(st){
   if(!ml.length) ms.appendChild(el("div","empty","Nog geen afgewezen munten na 2 uur gemeten"));
   ml.forEach(x=>{ const r0=el("div","rs"); const rt=el("div","rt"); rt.appendChild(el("b",null,x.reason));
     rt.appendChild(el("span","mono sub",`${x.n}× · +50%: ${x.up_pct}% · -50%/weg: ${x.down_pct}%`)); r0.appendChild(rt); ms.appendChild(r0); });
-  $("sub").textContent=(st.paused?"gepauzeerd":(st.mode==="live"?"live":"papier"))+" · bijgewerkt "+new Date(st.now*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  $("sub").textContent=(st.paused?"handelen uit":(st.mode==="live"?"live":"papier"))+" · bijgewerkt "+new Date(st.now*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
   $("pulse").className="pulse"+(st.paused?" off":"");
 
   const r=st.rules; $("rules").textContent=`Regels: ${r.size_pct}% ${r.compounder?"van de vrije SOL":""} per trade · stop ${r.stop}% · trailing ${r.trail}% onder de top na +${r.trail_after}% · max ${r.max_open} open · max ${r.max_hour} buys/uur · daglimiet -${r.daily}%${r.goal_sol?` · stopt bij ${r.goal_sol} SOL`:""}.`;
@@ -866,9 +889,17 @@ async function tick(){
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) tick(); else clearTimeout(timer); });
 function controls(st){
   paused=!!st.paused;
-  const p=$("b-pause"); p.textContent=paused?"Hervat":"Pauze"; p.className="btn"+(paused?" on":"");
+  const p=$("b-pause"); p.textContent=paused?"Live aan":"Live uit"; p.className="btn"+(paused?" on":"");
+  const isLive=st.mode==="live", sw=$("lsw-b");
+  sw.setAttribute("aria-checked",paused?"false":"true");
+  $("lsw").className="glass lsw "+(paused?"off":"on");
+  $("lsw-h").textContent=isLive?"Live handelen":"Papier-handel";
+  $("lsw-s").textContent=paused
+    ? "UIT · koopt niets (desk, kopie, sniper). Open posities blijven bewaakt door stop en trail."
+    : (isLive?"AAN · koopt echte coins met de burner-wallet":"AAN · alleen papier: LIVE_TRADING staat uit in Railway")
+      + (st.kill?" · nu geblokkeerd: "+st.kill:"");
   const b=$("banner"); const msgs=[];
-  if(st.paused) msgs.push("Gepauzeerd: geen nieuwe buys en geen scans. Open posities worden wel bewaakt.");
+  if(st.paused) msgs.push("Live staat uit: geen nieuwe aankopen en geen scans. Open posities worden wel bewaakt.");
   if(st.flatten_pending) msgs.push("Alles verkopen loopt: binnen een paar seconden staat alles dicht.");
   b.textContent=msgs.join(" "); b.style.display=msgs.length?"block":"none";
 }
@@ -947,8 +978,18 @@ $("co-copy").onclick=async()=>{
   try{ await navigator.clipboard.writeText(t.value); toast("Gekopieerd"); }
   catch(e){ t.select(); document.execCommand("copy"); toast("Gekopieerd"); }
 };
-$("b-pause").onclick=async()=>{ const r=await post("/api/pause",{on:!paused}).catch(()=>null);
-  toast(r?(paused?"Hervat":"Gepauzeerd"):"Mislukt: geen verbinding met de bot"); tick(); };
+async function setLive(wantOn){
+  const q=wantOn?"Live weer AAN zetten? De bot gaat weer kopen met echt geld."
+               :"Live UIT zetten? De bot koopt niets meer; open posities blijven bewaakt door stop en trail.";
+  if(!confirm(q)) return;
+  const b=$("lsw-b"); b.disabled=true;
+  const r=await post("/api/pause",{on:!wantOn}).catch(()=>null);
+  b.disabled=false;
+  toast(r?(wantOn?"Handelen staat AAN":"Handelen staat UIT"):"Mislukt: geen verbinding met de bot"); tick();
+}
+$("b-pause").onclick=()=>setLive(paused);
+$("lsw-b").onclick=()=>setLive(paused);
+$("mode").onclick=()=>setLive(paused);
 $("b-flat").onclick=async()=>{
   if(!confirm("Alle open posities nu verkopen?")) return;
   const r=await post("/api/flatten").catch(()=>null);
@@ -959,7 +1000,7 @@ $("b-recap").onclick=()=>$("recap").classList.add("on");
 
 function recapText(st){
   const rc=st.recap||{}, p=st.perf||{};
-  return ["Core Desk – nachtrapport ("+(st.mode==="live"?"live":"papier")+", na geschatte kosten)",
+  return ["Grok Bot – nachtrapport ("+(st.mode==="live"?"live":"papier")+", na geschatte kosten)",
     `Saldo bot-boekhouding: ${Number(rc.start_sol).toFixed(3)} → ${Number(rc.end_sol).toFixed(3)} SOL (${sol(rc.net_sol)} SOL)`,
     `Trades: ${rc.closed} (${rc.wins} groen, ${rc.losses} rood)${(rc.wins+rc.losses)?" · winrate "+Math.round(100*rc.wins/(rc.wins+rc.losses))+"%":""}`,
     `Alle trades: winrate ${p.win_rate==null?"–":p.win_rate+"%"} · winstfactor ${p.profit_factor==null?"–":Number(p.profit_factor).toFixed(2)}`,

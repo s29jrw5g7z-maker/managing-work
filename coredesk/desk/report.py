@@ -53,7 +53,7 @@ def build(mode: str = "paper", since_ts: float = 0.0) -> dict:
 
 def format_text(r: dict) -> str:
     lines = [
-        f"Nachtrapport Core Desk ({'papier' if r['mode'] == 'paper' else 'live'})",
+        f"Nachtrapport Grok Bot ({'papier' if r['mode'] == 'paper' else 'live'})",
         "",
         f"Stapel:              {r['start_sol']:.4f} -> {r['end_sol']:.4f} SOL  ({r['multiple']:.2f}x)",
         f"Coins bekeken:       {r['scanned']}   door de guard: {r['passed_guard']}",

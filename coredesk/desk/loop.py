@@ -267,7 +267,7 @@ def heartbeat_text() -> str:
     """One line for the hourly "still alive" push. Counts only: notifications
     never carry wallet data or amounts."""
     mode = "LIVE" if CONFIG.live_trading else "papier"
-    return (f"Core Desk leeft nog ({mode}): {len(db.open_positions())} open, "
+    return (f"Grok Bot leeft nog ({mode}): {len(db.open_positions())} open, "
             f"{db.buys_in_last_hour()} buys laatste uur" + (", gepauzeerd" if paused() else ""))
 
 

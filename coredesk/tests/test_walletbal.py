@@ -67,5 +67,5 @@ def test_old_reading_is_not_ok(live, monkeypatch):
 
 def test_heartbeat_text_has_no_amounts():
     text = loop.heartbeat_text()
-    assert "Core Desk leeft nog" in text
+    assert "Grok Bot leeft nog" in text
     assert "SOL" not in text

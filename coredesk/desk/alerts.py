@@ -19,7 +19,7 @@ _tasks: set = set()
 _last_sent: dict[str, float] = {}
 
 
-async def send(text: str, title: str = "Core Desk") -> None:
+async def send(text: str, title: str = "Grok Bot") -> None:
     if not CONFIG.ntfy_topic:
         return
     try:

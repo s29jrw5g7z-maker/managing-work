@@ -1,6 +1,6 @@
-// Agent tooling: drives the Core Desk dashboard like a phone user.
+// Agent tooling: drives the Grok Bot (coredesk) dashboard like a phone user.
 // Usage: node drive.cjs <baseUrl> <token> <outDir>
-// Logs in, checks the main sections rendered, toggles Pause on and off,
+// Logs in, checks the main sections rendered, toggles the Live switch off and on,
 // opens Koppelingen and Nachtrapport, and (with FLATTEN=1) presses
 // "Alles verkopen". Screenshots land in <outDir>. Exit code 1 on any failure.
 const { chromium, devices } = require('playwright');
@@ -26,12 +26,17 @@ const [base, token, out] = process.argv.slice(2);
   console.log('agents rendered:', await p.locator('#agents .ag').count());
   console.log('balance:', (await p.innerText('#bal')).replace(/\s+/g, ' '), '| mult', await p.innerText('#mult'));
   await p.screenshot({ path: `${out}/2-dashboard.png`, fullPage: true });
-  await p.click('#b-pause'); await p.waitForTimeout(1200);
-  const paused = await p.innerText('#b-pause');
-  if (paused !== 'Hervat') fail('pause did not toggle: ' + paused);
+  await p.screenshot({ path: `${out}/2a-top.png` });
+  // Live switch at the top (same endpoint as the Bediening button; dialog auto-accepted)
+  await p.click('#lsw-b'); await p.waitForTimeout(1200);
+  const off = await p.getAttribute('#lsw-b', 'aria-checked');
+  if (off !== 'false') fail('live switch did not turn off: ' + off);
+  if ((await p.innerText('#b-pause')) !== 'Live aan') fail('bottom button not in sync');
   await p.screenshot({ path: `${out}/3-paused.png` });
-  await p.click('#b-pause'); await p.waitForTimeout(1200);
-  console.log('pause toggle ok:', paused, '->', await p.innerText('#b-pause'));
+  await p.click('#mode'); await p.waitForTimeout(1200);
+  const on = await p.getAttribute('#lsw-b', 'aria-checked');
+  if (on !== 'true') fail('header pill did not turn live back on: ' + on);
+  console.log('live switch ok: off -> on via header,', await p.innerText('#mode'));
   await p.click('#b-conn'); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/4-koppelingen.png` });
   await p.click('#conn [data-close]');
   await p.click('#b-recap'); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/5-nachtrapport.png` });

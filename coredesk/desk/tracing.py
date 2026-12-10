@@ -1,4 +1,4 @@
-"""OpenTelemetry tracing for Core Desk on Railway.
+"""OpenTelemetry tracing for Grok Bot (coredesk) on Railway.
 
 Off by default. It turns on only when Railway has injected the exporter
 variables (OTEL_EXPORTER_OTLP_ENDPOINT), which happens on the first deploy

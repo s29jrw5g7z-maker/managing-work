@@ -1,4 +1,4 @@
-"""Settings for Core Desk, read once from the environment (and .env). Paper
+"""Settings for Grok Bot (coredesk), read once from the environment (and .env). Paper
 mode is the default; LIVE_TRADING must be set to "true" explicitly. Secrets
 are read here and only passed to the module that needs them."""
 from __future__ import annotations

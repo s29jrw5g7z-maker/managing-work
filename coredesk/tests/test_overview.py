@@ -73,3 +73,12 @@ def test_focus_per_trade_and_verdict():
     assert "te weinig" in {x["source"]: x for x in few}["kopie"]["verdict"]
     good = dashboard._source_stats([{"src": "bot", "sol": 0.01, "pnl_pct": 5.0}] * 10)
     assert good[0]["verdict"] == "wint gemiddeld +5.0% per trade"
+
+
+def test_dashboard_has_live_switch_and_real_name():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parent.parent / "desk" / "dashboard.html").read_text()
+    assert "<title>Grok Bot</title>" in html and "Core Desk" not in html
+    # one switch, wired to the existing pause endpoint, behind a confirm
+    assert 'id="lsw-b"' in html and 'role="switch"' in html
+    assert 'post("/api/pause",{on:!wantOn})' in html and "confirm(q)" in html

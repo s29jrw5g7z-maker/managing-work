@@ -664,26 +664,26 @@ PAGE = (Path(__file__).parent / "dashboard.html")
 STATIC = Path(__file__).parent / "static"
 LOGIN_PAGE = """<!DOCTYPE html><html lang="nl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Core Desk">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Grok Bot">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#05070a">
-<link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest"><title>Core Desk</title>
+<link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest"><title>Grok Bot</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05070a;color:#e9eef4;
 font:16px -apple-system,system-ui,sans-serif}form{width:min(340px,88vw);display:grid;gap:12px}
 h1{font-size:22px;margin:0}p{color:#7d8794;font-size:13px;margin:0}
 input{font-size:17px;padding:14px;border-radius:14px;border:1px solid #1b222c;background:#0d1117;color:#e9eef4}
 button{font-size:17px;font-weight:700;padding:14px;border:0;border-radius:14px;background:#2ee88a;color:#05070a}
 .err{color:#ff4d6a}</style></head><body><form method="post" action="/login">
-<h1>Core Desk</h1><p>Vul je DASHBOARD_TOKEN in. Je telefoon onthoudt hem 30 dagen.</p>__ERR__
+<h1>Grok Bot</h1><p>Vul je DASHBOARD_TOKEN in. Je telefoon onthoudt hem 30 dagen.</p>__ERR__
 <input type="text" name="username" value="core-desk" autocomplete="username" hidden>
 <input type="password" name="key" autocomplete="current-password" placeholder="Wachtwoord" required autofocus>
 <button type="submit">Inloggen</button></form></body></html>"""
-MANIFEST = {"name": "Core Desk", "short_name": "Core Desk", "start_url": "/", "display": "standalone",
+MANIFEST = {"name": "Grok Bot", "short_name": "Grok Bot", "start_url": "/", "display": "standalone",
             "background_color": "#05070a", "theme_color": "#05070a",
             "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}]}
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "CoreDesk"
+    server_version = "GrokBot"
     sys_version = ""
 
     def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
@@ -832,10 +832,10 @@ class Handler(BaseHTTPRequestHandler):
             flag.parent.mkdir(parents=True, exist_ok=True)
             if body.get("on"):
                 flag.touch()
-                db.log_event("kill", "Gepauzeerd vanaf het dashboard: geen nieuwe buys, exits lopen door")
+                db.log_event("kill", "Live UIT gezet vanaf het dashboard: geen nieuwe buys, exits lopen door")
             else:
                 flag.unlink(missing_ok=True)
-                db.log_event("info", "Hervat vanaf het dashboard")
+                db.log_event("info", "Live AAN gezet vanaf het dashboard")
             self._send(200, json.dumps({"paused": flag.exists()}).encode(), "application/json")
         elif path == "/api/copy-wallets":
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 2048)) or b"{}")
