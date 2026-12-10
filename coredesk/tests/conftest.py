@@ -41,7 +41,8 @@ MARKETS = [{"pubkey": "POOL1", "lp": {"lpLockedPct": 100}}]
 def fresh_http():
     from desk.infra import http
     from desk.sources import dexscreener
-    from desk import agents
+    from desk import agents, rpc
+    rpc._HEALTH.clear()
     http.reset()
     dexscreener.reset()
     agents.BOUGHT.clear()

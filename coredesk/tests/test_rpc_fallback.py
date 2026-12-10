@@ -122,3 +122,130 @@ def test_no_second_configured_keeps_old_behaviour(monkeypatch):
         _run(lambda r: httpx.Response(429))
     except rpc.RPCError as exc:
         assert "429" in str(exc)
+
+
+THIRD = "https://solana-mainnet.core.chainstack.com/SECRETKEY3"
+
+
+def test_comma_list_of_reserves(monkeypatch):
+    assert fallback_rpc_url(FIRST, f"{SECOND}, {THIRD},{SECOND}") == f"{SECOND},{THIRD}"   # order kept, no doubles
+    assert fallback_rpc_url(FIRST, f"{KEY1},{THIRD}") == THIRD                              # the first RPC is dropped
+    _setup(monkeypatch, second=f"{SECOND},{THIRD}")
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        if "chainstack" in request.url.host:
+            return httpx.Response(200, json={"result": 7})
+        return httpx.Response(429)
+
+    assert _run(handler) == 7
+    assert list(dict.fromkeys(seen)) == ["mainnet.helius-rpc.com", "solana-mainnet.g.alchemy.com",
+                                         "solana-mainnet.core.chainstack.com"]
+    assert seen[-1] == "solana-mainnet.core.chainstack.com"
+
+
+def test_rate_limited_rpc_is_skipped_for_a_while(monkeypatch):
+    _setup(monkeypatch)
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        if "helius" in request.url.host:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"result": 1})
+
+    _run(handler)
+    first_round = seen.count("mainnet.helius-rpc.com")
+    seen.clear()
+    _run(handler)
+    _run(handler)
+    assert first_round >= 1 and "mainnet.helius-rpc.com" not in seen      # paused: no wasted calls
+    st = rpc._stat(FIRST)
+    assert st["pause"] == rpc.COOL_START and st["busy"] == 1
+
+
+def test_pause_doubles_and_resets(monkeypatch):
+    _setup(monkeypatch)
+    rpc._cool(FIRST)
+    rpc._cool(FIRST)
+    assert rpc._stat(FIRST)["pause"] == 2 * rpc.COOL_START
+    for _ in range(10):
+        rpc._cool(FIRST)
+    assert rpc._stat(FIRST)["pause"] == rpc.COOL_MAX
+    rpc._healthy(FIRST)
+    assert rpc._stat(FIRST)["pause"] == 0 and rpc._stat(FIRST)["until"] == 0
+
+
+def test_write_goes_to_first_even_when_paused(monkeypatch):
+    _setup(monkeypatch)
+    rpc._cool(FIRST)
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return httpx.Response(200, json={"result": "SIG"})
+
+    assert _run(handler, method="sendTransaction") == "SIG"
+    assert hosts == ["mainnet.helius-rpc.com"]
+
+
+def test_all_paused_still_asks_the_first(monkeypatch):
+    _setup(monkeypatch)
+    rpc._cool(FIRST)
+    rpc._cool(SECOND)
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return httpx.Response(200, json={"result": 5})
+
+    assert _run(handler) == 5 and hosts == ["mainnet.helius-rpc.com"]
+
+
+def test_dead_key_goes_to_reserve(monkeypatch):
+    _setup(monkeypatch)
+
+    def handler(request):
+        if "helius" in request.url.host:
+            return httpx.Response(401)
+        return httpx.Response(200, json={"result": 4})
+
+    assert _run(handler) == 4
+
+
+def test_health_rows_show_hosts_never_urls_or_keys(monkeypatch):
+    _setup(monkeypatch, second=f"{SECOND},{THIRD}")
+
+    def handler(request):
+        if "helius" in request.url.host:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"result": 1})
+
+    _run(handler)
+    rows = rpc.health_rows()
+    text = repr(rows)
+    assert [r["name"] for r in rows] == ["RPC mainnet.helius-rpc.com (hoofd)", "RPC solana-mainnet.g.alchemy.com",
+                                         "RPC solana-mainnet.core.chainstack.com"]
+    assert rows[0]["state"] == "oud" and "overgeslagen" in rows[0]["note"] and rows[1]["state"] == "vers"
+    assert rows[2]["state"] == "onbekend"
+    assert KEY1 not in text and "SECRETKEY" not in text and "://" not in text
+
+
+def test_sniper_reads_use_the_same_chain(monkeypatch):
+    from desk import fastclimb
+    _setup(monkeypatch)
+
+    def handler(request):
+        if "helius" in request.url.host:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"result": {"value": 1}})
+
+    async def go():
+        sn = fastclimb.LiveExecutor.__new__(fastclimb.LiveExecutor)
+        sn.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            return await sn.rpc("getAccountInfo", ["X"])
+        finally:
+            await sn.client.aclose()
+    assert asyncio.run(go()) == {"value": 1}

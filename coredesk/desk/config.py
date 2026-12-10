@@ -59,13 +59,20 @@ PUBLIC_RPC = "https://api.mainnet-beta.solana.com"
 
 
 def fallback_rpc_url(primary: str, raw: str | None) -> str:
-    """Second RPC for reads when the first one is rate limited or drops
-    (SOLANA_RPC_URL_2, e.g. a free Helius or Alchemy key). Unset: the public
-    mainnet RPC, unless that already is the first one. "" means none."""
+    """Reserve RPCs for reads when the first one is rate limited or drops
+    (SOLANA_RPC_URL_2, e.g. a free Alchemy, Chainstack or OrbitFlare link).
+    Several may be given, comma-separated; they are asked in that order.
+    Unset: the public mainnet RPC, unless that already is the first one.
+    "off" means none. Returned comma-joined, without the first RPC or doubles."""
     if raw is not None and raw.strip().strip("'\"").strip().lower() in ("off", "none", "0"):
         return ""
-    url = normalize_rpc_url(raw) if raw and raw.strip().strip("'\"").strip() else PUBLIC_RPC
-    return "" if url == primary else url
+    parts = [p for p in (raw or "").split(",") if p.strip().strip("'\"").strip()]
+    urls = [normalize_rpc_url(p) for p in parts] if parts else [PUBLIC_RPC]
+    out: list[str] = []
+    for url in urls:
+        if url and url != primary and url not in out:
+            out.append(url)
+    return ",".join(out)
 
 
 def on_railway() -> bool:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 import base64
 from typing import Any
 
@@ -71,11 +72,68 @@ async def _post(client: httpx.AsyncClient, method: str, params: list, url: str |
     raise RPCError(f"RPC {method}: no answer")
 
 
-FALLBACK_USED = {"n": 0}   # reads answered by the second RPC since start (dashboard/log only)
+FALLBACK_USED = {"n": 0}   # reads answered by a reserve RPC since start (dashboard/log only)
+
+# Circuit breaker per RPC (2026-12-10, free-stack plan): an RPC that answers 429 or 5xx is
+# skipped for a while instead of being asked (and retried) on every read. The pause starts at
+# 15 s and doubles up to 10 min while it keeps failing; one good answer resets it. Writes never
+# skip the first RPC. Counters are shown on the dashboard by host name only, never the URL
+# (a Helius or Alchemy URL carries the API key).
+COOL_START, COOL_MAX = 15.0, 600.0
+FAILOVER_STATUS = (401, 403, 429, 502, 503, 504)   # dead key or overloaded: ask the next RPC
+_HEALTH: dict[str, dict] = {}   # keyed by full URL in memory only; never returned as is
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlparse
+    try:
+        return urlparse(url).hostname or "?"
+    except ValueError:
+        return "?"
+
+
+def _stat(url: str) -> dict:
+    st = _HEALTH.get(url)
+    if st is None:
+        st = _HEALTH[url] = {"host": _host(url), "calls": 0, "ok": 0, "busy": 0, "err": 0,
+                             "until": 0.0, "pause": 0.0, "order": len(_HEALTH)}
+    return st
+
+
+def _cool(url: str) -> None:
+    st = _stat(url)
+    st["pause"] = min(COOL_MAX, max(COOL_START, st["pause"] * 2))
+    st["until"] = time.monotonic() + st["pause"]
+
+
+def _healthy(url: str) -> None:
+    st = _stat(url)
+    st["ok"] += 1
+    st["pause"] = 0.0
+    st["until"] = 0.0
+
+
+def reserve_urls() -> list[str]:
+    return [u for u in (CONFIG.solana_rpc_url_2 or "").split(",") if u]
+
+
+def health_rows() -> list[dict]:
+    """One dashboard row per RPC: host name, calls, good, busy (429/5xx), errors, pause left."""
+    now = time.monotonic()
+    rows = []
+    for url in [CONFIG.solana_rpc_url, *reserve_urls()]:
+        st = _stat(url)
+        left = max(0, round(st["until"] - now))
+        state = "oud" if left else ("vers" if st["ok"] else ("fout" if st["busy"] or st["err"] else "onbekend"))
+        note = (f"{st['calls']} vragen: {st['ok']} goed, {st['busy']} bezet (429/5xx), {st['err']} fout"
+                + (f"; overgeslagen nog {left}s" if left else ""))
+        rows.append({"name": "RPC " + st["host"] + (" (hoofd)" if url == CONFIG.solana_rpc_url else ""),
+                     "age_s": None, "state": state, "note": note})
+    return rows
 
 
 def _busy(resp: httpx.Response) -> bool:
-    return resp.status_code in (429, 502, 503, 504) or (resp.status_code == 200 and _rate_limited_body(resp))
+    return resp.status_code in FAILOVER_STATUS or (resp.status_code == 200 and _rate_limited_body(resp))
 
 
 async def _ask(client: httpx.AsyncClient, method: str, params: list, url: str) -> httpx.Response:
@@ -91,26 +149,39 @@ async def _ask(client: httpx.AsyncClient, method: str, params: list, url: str) -
 
 
 async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
-    """Asks the first RPC; a read it cannot answer (rate limit, 5xx, dropped
-    connection) goes to the second RPC (SOLANA_RPC_URL_2). Writes only ever go
-    to the first: a timeout does not mean a transaction did not land."""
-    second = CONFIG.solana_rpc_url_2 if method not in WRITES else ""
-    try:
-        resp = await _ask(client, method, params, CONFIG.solana_rpc_url)
-    except RPCError:
-        if not second:
-            raise
-        resp = None
-    if second and (resp is None or _busy(resp)):
+    """Asks the first RPC; a read it cannot answer (rate limit, 5xx, dead key, dropped
+    connection) goes to the reserve RPCs (SOLANA_RPC_URL_2, comma-separated) in order.
+    An RPC in its 429 pause is skipped; if all are paused the first is asked anyway.
+    Writes only ever go to the first: a timeout does not mean a transaction did not land.
+    A real JSON-RPC answer (also an error) is final: no second opinion, fail closed."""
+    chain = [CONFIG.solana_rpc_url] + ([] if method in WRITES else reserve_urls())
+    now = time.monotonic()
+    usable = [u for u in chain if _stat(u)["until"] <= now] or chain[:1]
+    resp = last = None
+    for i, url in enumerate(usable):
+        st = _stat(url)
+        st["calls"] += 1
         try:
-            alt = await _ask(client, method, params, second)
+            got = await _ask(client, method, params, url)
         except RPCError:
-            alt = None
-        if alt is not None and not _busy(alt):
+            st["err"] += 1
+            if len(usable) == 1:
+                raise
+            continue
+        if _busy(got):
+            st["busy"] += 1
+            _cool(url)
+            last = got
+            continue
+        _healthy(url)
+        if i > 0 or url != CONFIG.solana_rpc_url:
             FALLBACK_USED["n"] += 1
-            resp = alt
-        elif resp is None:
-            raise RPCError(f"RPC {method}: beide RPC's gaven geen antwoord")
+        resp = got
+        break
+    if resp is None:
+        if last is None:
+            raise RPCError(f"RPC {method}: geen RPC gaf antwoord")
+        resp = last
     if resp.status_code != 200:
         raise RPCError(f"RPC {method}: HTTP {resp.status_code}")
     try:

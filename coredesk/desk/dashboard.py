@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import agents, callout, claudereport, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
-from . import ready
+from . import ready, rpc
 from .config import CONFIG, on_railway
 from .infra import health
 
@@ -501,7 +501,8 @@ def status_block(top: dict, open_pos: list, ov: dict, wallet: dict, desk_balance
                                 free_sol=free, next_buy=nxt),
         "sources": status.source_rows(now, wallet_ts=wallet_ts, prices_ts=prices_ts, scout_ts=top["scout_ts"],
                                       copy_ts=copywatch._last.get("poll") or None,
-                                      solprice_ts=solprice._state.get("ts"), health=health_rows),
+                                      solprice_ts=solprice._state.get("ts"), health=health_rows)
+                   + rpc.health_rows(),
         "positions": status.position_rows(open_pos, top["orders"], top["partials"], risk.PRICE_TS, now),
         "timeline": status.timeline(top["decisions"], top["votes"], top["tl_orders"], top["symbols"]),
         "copy_list_n": len(copywallets.entries()),

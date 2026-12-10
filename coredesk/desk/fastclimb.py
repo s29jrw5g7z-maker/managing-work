@@ -418,17 +418,9 @@ class LiveExecutor:
         self.buyback: list[Pubkey] = []
 
     async def rpc(self, method: str, params: list) -> Any:
-        try:
-            resp = await self.client.post(CONFIG.solana_rpc_url, json={"jsonrpc": "2.0", "id": 1, "method": method,
-                                                                         "params": params})
-        except httpx.HTTPError as exc:
-            raise rpc.RPCError(f"RPC {method}: {type(exc).__name__}") from None
-        if resp.status_code != 200:
-            raise rpc.RPCError(f"RPC {method}: HTTP {resp.status_code}")
-        data = resp.json()
-        if "error" in data:
-            raise rpc.RPCError(f"RPC {method}: {str(data['error'])[:160]}")
-        return data["result"]
+        # Same chain as the desk (2026-12-10): reads fall over to the reserve RPCs when the
+        # first is rate limited, an RPC in its 429 pause is skipped, writes stay on the first.
+        return await rpc._rpc(self.client, method, params)
 
     async def setup(self) -> None:
         from . import wallet
