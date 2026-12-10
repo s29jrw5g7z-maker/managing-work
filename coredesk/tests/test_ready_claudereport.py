@@ -1,0 +1,86 @@
+"""Readiness verdict and the Claude-agents report endpoint (2026-12-10)."""
+import dataclasses
+import json
+
+from desk import claudereport, dashboard, ready
+from desk.config import CONFIG
+from test_hardening import _req, _server
+
+OK_ROWS = [{"name": "Helius RPC", "healthy": True}, {"name": "DexScreener", "healthy": True}]
+
+
+def _r(monkeypatch, rpc="https://mainnet.helius-rpc.com/", **kw):
+    monkeypatch.setattr(ready, "CONFIG", dataclasses.replace(CONFIG, solana_rpc_url=rpc, fastclimb=True,
+                                                              floor_stop_sol=0.11))
+    args = dict(live=True, free_sol=0.5, next_buy=0.14, wallet_value=0.5, health_rows=OK_ROWS,
+                sniper_status="RUNNING", kill=None, paused=False, goal_hit=False, floor_hit=False)
+    args.update(kw)
+    return ready.readiness(**args)
+
+
+def test_ready_when_everything_works(monkeypatch):
+    r = _r(monkeypatch)
+    assert r["verdict"] == "klaar" and r["deposit_ok"]
+
+
+def test_waits_for_money(monkeypatch):
+    r = _r(monkeypatch, free_sol=0.11, wallet_value=0.11)
+    assert r["verdict"] == "geld" and r["deposit_ok"] and "vloer" in r["deposit"]
+
+
+def test_public_rpc_is_not_ready(monkeypatch):
+    r = _r(monkeypatch, rpc="https://api.mainnet-beta.solana.com")
+    assert r["verdict"] == "nee" and not r["deposit_ok"] and "Helius" in r["short"]
+    assert "Nog niet bijstorten" in r["deposit"]
+
+
+def test_fails_closed(monkeypatch):
+    assert _r(monkeypatch, sniper_status=None)["verdict"] == "nee"
+    assert _r(monkeypatch, paused=True)["verdict"] == "nee"
+    assert _r(monkeypatch, health_rows=[{"name": "Helius RPC", "healthy": False, "last_error": "429"}])["verdict"] == "nee"
+    assert _r(monkeypatch, free_sol=None)["verdict"] == "geld"
+
+
+def test_rpc_url_never_in_output(monkeypatch):
+    secret = "https://mainnet.helius-rpc.com/?api-key=SECRETKEY123"
+    assert "SECRETKEY123" not in json.dumps(_r(monkeypatch, rpc=secret))
+
+
+def test_token_ok(monkeypatch):
+    monkeypatch.setenv("CLAUDE_REPORT_TOKEN", "short")
+    assert not claudereport.token_ok("Bearer short")
+    monkeypatch.setenv("CLAUDE_REPORT_TOKEN", "r" * 30)
+    assert claudereport.token_ok("Bearer " + "r" * 30)
+    assert not claudereport.token_ok("r" * 30) and not claudereport.token_ok(None)
+    assert not claudereport.token_ok("Bearer " + "x" * 30)
+
+
+def test_save_and_load(monkeypatch, tmp_path):
+    monkeypatch.setattr(claudereport, "PATH", tmp_path / "rep.json")
+    assert claudereport.load() is None
+    claudereport.save("t", "x" * 30000, "klaar", now=1.0)
+    rep = claudereport.load()
+    assert rep["at"] == 1.0 and len(rep["text"]) == claudereport.MAX_CHARS and rep["verdict"] == "klaar"
+
+
+def test_report_endpoint(monkeypatch, tmp_path):
+    monkeypatch.setattr(claudereport, "PATH", tmp_path / "rep.json")
+    monkeypatch.setattr(dashboard.time, "sleep", lambda s: None)
+    rtoken = "rep_" + "z" * 28
+    monkeypatch.setenv("CLAUDE_REPORT_TOKEN", rtoken)
+    dtoken = "dash_" + "y" * 20
+    server, base = _server(monkeypatch, dtoken)
+    body = json.dumps({"title": "Agents", "text": "<b>Hallo</b>", "verdict": "geld"}).encode()
+    try:
+        assert _req(base + "/api/claude-report", data=body)[0] == 401
+        assert _req(base + "/api/claude-report", data=body, headers={"Authorization": "Bearer " + dtoken})[0] == 401
+        auth = {"Authorization": "Bearer " + rtoken}
+        assert _req(base + "/api/claude-report", data=b"{nope", headers=auth)[0] == 400
+        assert _req(base + "/api/claude-report", data=b"x" * 70000, headers=auth)[0] == 413
+        assert _req(base + "/api/claude-report", data=body, headers=auth)[0] == 200
+        assert claudereport.load()["text"] == "<b>Hallo</b>"
+        # The report token is no dashboard login.
+        assert _req(base + "/api/state", headers=auth)[0] == 401
+        assert _req(base + "/api/pause", data=b'{"on": true}', headers={**auth, "X-Desk": "1"})[0] == 401
+    finally:
+        server.shutdown()

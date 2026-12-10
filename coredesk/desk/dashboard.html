@@ -139,6 +139,13 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 .stx-n div{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 9px;min-width:0}
 .stx-n b{display:block;font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stx-n span{display:block;color:var(--mut);font-size:10.5px}
+.rdy{margin-top:10px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04)}
+.rdy-t{display:flex;align-items:center;gap:8px;font-weight:700}
+.rdy-t i{width:9px;height:9px;border-radius:50%;flex:none;background:var(--r)}
+.rdy.klaar .rdy-t i{background:var(--g)}.rdy.geld .rdy-t i{background:var(--y)}
+.rdy-d{font-size:12.5px;color:var(--mut);margin-top:8px;line-height:1.4}
+.cr{padding:14px;margin-bottom:12px}
+.cr-text{white-space:pre-wrap;word-break:break-word;font:13px/1.45 -apple-system,system-ui,sans-serif;margin:8px 0 0;max-height:420px;overflow:auto}
 .stx-h{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin:11px 0 6px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{font-size:11px;font-weight:600;padding:5px 8px;border-radius:99px;border:1px solid var(--line2);background:var(--card2);white-space:nowrap}
@@ -222,6 +229,11 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   <div class="glass stx" id="stx" aria-label="Status">
     <div class="stx-buy" id="stx-buy"><i></i><span id="stx-buy-t">status laden…</span></div>
     <div class="stx-why" id="stx-why"></div>
+    <div class="rdy" id="rdy" hidden>
+      <div class="rdy-t"><i></i><b id="rdy-short"></b></div>
+      <div class="chips" id="rdy-checks"></div>
+      <div class="rdy-d" id="rdy-dep"></div>
+    </div>
     <div class="stx-n">
       <div><b class="mono" id="stx-free">–</b><span>vrij SOL</span></div>
       <div><b class="mono" id="stx-next">–</b><span>volgende koop</span></div>
@@ -234,6 +246,12 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
     <div class="stx-h">Remmen</div><div class="chips" id="stx-brakes"></div>
     <div class="stx-h">Databronnen</div><div class="chips" id="stx-fresh"></div>
     <div class="stx-age" id="stx-age"></div>
+  </div>
+
+  <div class="glass cr" id="cr" hidden>
+    <div class="row"><span class="lab">Claude-agents</span><div class="sp"></div><span class="sub" id="cr-at"></span></div>
+    <b id="cr-title"></b>
+    <pre class="cr-text" id="cr-text"></pre>
   </div>
 
   <div class="glass hero">
@@ -574,6 +592,15 @@ function renderStatus(st){
   const b=$("stx-buy"); b.className="stx-buy"+(s.can_buy?"":" no");
   $("stx-buy-t").textContent=(s.live?"LIVE":"PAPIER")+" · "+(s.can_buy?"kan kopen":"koopt nu niet");
   $("stx-why").textContent=s.why||"";
+  const r=s.ready, rb=$("rdy");
+  if(r){ rb.hidden=false; rb.className="rdy "+r.verdict; $("rdy-short").textContent="Klaar voor live? "+r.short;
+    const rc=$("rdy-checks"); clear(rc);
+    (r.checks||[]).forEach(c=>rc.appendChild(chip(c.ok?"actief":"geraakt", c.name+": "+(c.ok?"ok":"nee"), c.detail)));
+    $("rdy-dep").textContent=r.deposit||""; }
+  const cr=st.claude_report, cb=$("cr");
+  if(cr&&cr.text){ cb.hidden=false; $("cr-title").textContent=cr.title||"";
+    $("cr-at").textContent=new Date(cr.at*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+    $("cr-text").textContent=cr.text; } else cb.hidden=true;
   $("stx-free").textContent=fmtSol(s.free_sol);
   $("stx-next").textContent=s.next_buy_sol==null?"?":(s.next_buy_sol?fmtSol(s.next_buy_sol):"geen");
   $("stx-open").textContent=`${s.open_n}/${s.open_max}`;

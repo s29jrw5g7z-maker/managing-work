@@ -144,6 +144,7 @@ Op Railway: koppel de repo, zet Root Directory op `coredesk`, voeg een volume to
 
 - `claude-agents/agents/<naam>/agent.md`: 8 adviseurs op Haiku 5.5 en een chef op Sonnet 5.5.
 - De chef laat de 8 stemmen en schrijft een rapport in het Nederlands.
-- Zonder laptop gaat dit via GitHub: in de privé-kopie staat de workflow "Claude agents" (`.github/workflows/claude-agents.yml`, bron: `claude-agents/github/`). Actie `plan` laat zien wat er verandert, `toepassen` zet de agents in je Console, `rapport` draait de chef. De sleutel staat als GitHub-secret `ANTHROPIC_API_KEY`.
+- Starten gebeurt hier, in de Claude-chat (2026-12-10: "alles moet hier gestart worden daar te zien zijn"). Claude draait de review van de 8 agents en zet het rapport op het dashboard (vak "Claude-agents") via `/api/claude-report` met `CLAUDE_REPORT_TOKEN`. Die sleutel kan alleen dat ene rapport vervangen: niet handelen, niets lezen, niets instellen. Er is geen GitHub-knop.
+- Het dashboard toont bovenaan "Klaar voor live?": eigen RPC, databronnen, sniper, remmen, live-stand en of er genoeg SOL is voor een trade. "Bijstorten kan nu" betekent alleen dat de bot het meteen kan gebruiken, geen advies.
 - Met een laptop: `ant auth login`, dan `ant apply` (zie `claude-agents/README.md`).
 - Het automatische schema staat uit.

@@ -21,7 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, callout, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
+from . import agents, callout, claudereport, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
+from . import ready
 from .config import CONFIG, on_railway
 from .infra import health
 
@@ -455,10 +456,18 @@ def status_block(top: dict, open_pos: list, ov: dict, wallet: dict, desk_balance
     except Exception:  # noqa: BLE001  unknown, shown as such
         sniper_pause = "onbekend"
     can, why = status.buy_verdict(loss_kill(), live, free, nxt)
+    health_rows = health.view()
+    try:
+        sniper_status = fastclimb.ENGINE.status if fastclimb.ENGINE else None
+    except Exception:  # noqa: BLE001  unknown counts as not running
+        sniper_status = None
+    readiness = ready.readiness(live=live, free_sol=free, next_buy=nxt, wallet_value=value,
+                                health_rows=health_rows, sniper_status=sniper_status, kill=loss_kill(),
+                                paused=loop.paused(), goal_hit=status.goal_reached(), floor_hit=status.floor_reached())
     prices_ts = min((risk.PRICE_TS.get(p["mint"]) or 0 for p in open_pos if p["mode"] != "pump"), default=None) \
         or risk.LAST_CHECK["ts"]
     return {
-        "can_buy": can, "why": why, "live": live,
+        "can_buy": can, "why": why, "live": live, "ready": readiness,
         "free_sol": free, "next_buy_sol": nxt, "wallet_value_sol": value,
         "open_n": len(open_pos), "open_max": CONFIG.max_open_positions,
         "trade_net_today_sol": ov.get("today_net_sol"), "trade_net_total_sol": ov.get("total_net_sol"),
@@ -469,7 +478,7 @@ def status_block(top: dict, open_pos: list, ov: dict, wallet: dict, desk_balance
                                 free_sol=free, next_buy=nxt),
         "sources": status.source_rows(now, wallet_ts=wallet_ts, prices_ts=prices_ts, scout_ts=top["scout_ts"],
                                       copy_ts=copywatch._last.get("poll") or None,
-                                      solprice_ts=solprice._state.get("ts"), health=health.view()),
+                                      solprice_ts=solprice._state.get("ts"), health=health_rows),
         "positions": status.position_rows(open_pos, top["orders"], top["partials"], risk.PRICE_TS, now),
         "timeline": status.timeline(top["decisions"], top["votes"], top["tl_orders"], top["symbols"]),
         "copy_list_n": len(copywallets.entries()),
@@ -596,6 +605,7 @@ def build_state() -> dict:
         "paused": loop.paused(),
         "flatten_pending": loop.flatten_requested(),
         "connections": connections(),
+        "claude_report": claudereport.load(),
         "callouts": callout.recent(),
         "reasons": slow["reasons"],
         "speed": {**slow["speed"], "queue": len(scout.PENDING)},
@@ -769,6 +779,25 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 time.sleep(1)  # slows down guessing
                 self._login_page(error="Verkeerde code.")
+            return
+        if path == "/api/claude-report":  # its own token; can only replace the report text
+            if not claudereport.token_ok(self.headers.get("Authorization")):
+                time.sleep(1)
+                self._send(401, b'{"error": "token"}', "application/json")
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 64 * 1024:
+                self._send(413, b'{"error": "te groot"}', "application/json")
+                return
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+                rep = claudereport.save(body.get("title") or "Claude-agents", body.get("text") or "",
+                                        body.get("verdict") or "")
+            except (ValueError, AttributeError):
+                self._send(400, b'{"error": "json"}', "application/json")
+                return
+            db.log_event("info", f"Nieuw rapport van de Claude-agents: {rep['title']}")
+            self._send(200, json.dumps({"ok": True, "at": rep["at"]}).encode(), "application/json")
             return
         # Controls: cookie only (never ?key=), plus a header a cross-site form cannot send.
         if not self._authorized() or self.headers.get("X-Desk") != "1":
