@@ -34,6 +34,7 @@ def _paper_free_lamports() -> int:
 
 async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int | None = None,
               size_lamports: int | None = None) -> dict:
+    fixed = size_lamports  # copies pass their own fixed stake; the desk passes none
     size_lamports = size_lamports or position_size_lamports()
     if CONFIG.compounder_pct > 0 and not CONFIG.live_trading:
         size_lamports = compounder_size(_paper_free_lamports())
@@ -62,7 +63,10 @@ async def buy(c: Candidate, round_trip_loss_pct: float | None = None, agree: int
     reserve = int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL)
     balance = await rpc.get_sol_balance(taker)
     if CONFIG.compounder_pct > 0:
-        size_lamports = compounder_size(balance - reserve) or size_lamports
+        # 2026-12-10, user: "vanaf 0.01 sol ... al coins gekocht": a fixed stake (copy) shrinks to
+        # the compounder size when the wallet is small, so every route can buy with little SOL.
+        comp = compounder_size(balance - reserve)
+        size_lamports = (min(fixed, comp) if fixed else comp) or size_lamports
         size_sol = size_lamports / LAMPORTS_PER_SOL
     if balance < size_lamports + reserve:
         db.log_order(c.mint, "buy", "live", size_sol, c.price_usd, CONFIG.slippage_bps, None, "rejected",

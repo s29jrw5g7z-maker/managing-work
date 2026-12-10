@@ -592,6 +592,18 @@ def sniper_size_lamports() -> int:
     return min(core, int(CONFIG.fc_size_sol * LAMPORTS_PER_SOL))
 
 
+def fit_to_wallet(size: int, balance: int) -> int:
+    """With COMPOUNDER_PCT set, a snipe shrinks to that share of the free SOL (wallet minus
+    reserve and Jito tip) when the wallet is too small for the fixed stake (2026-12-10, user:
+    "vanaf 0.01 sol ... al coins gekocht"). 0 = too little SOL even for the minimum."""
+    if CONFIG.compounder_pct <= 0:
+        return size
+    from .executor import compounder_size
+    from .guard import LAMPORTS_PER_SOL
+    free = balance - int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL) - CONFIG.fc_jito_tip_lamports
+    return min(size, compounder_size(free))
+
+
 def exit_decision(pos: Position, price: float, now: float) -> tuple[str, float] | None:
     """The four exit rules. Returns (reason, fraction of the remaining balance) or None."""
     if pos.entry_price <= 0 or price <= 0:
@@ -767,7 +779,8 @@ class FastClimbSniperEngine:
                 return
             if str(creator) != ln.creator:
                 logger.info("fastclimb: %s curve creator differs from the create event, using the curve's", ln.symbol)
-            if bal < size + int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL) + CONFIG.fc_jito_tip_lamports:
+            size = fit_to_wallet(size, bal)
+            if not size or bal < size + int(CONFIG.live_sol_reserve * LAMPORTS_PER_SOL) + CONFIG.fc_jito_tip_lamports:
                 db.log_event("kill", f"Sniper-koop ${ln.symbol}: te weinig SOL", ln.mint, ln.symbol)
                 return
             mint = Pubkey.from_string(ln.mint)
