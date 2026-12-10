@@ -1,0 +1,68 @@
+# Kopieer naar .github/workflows/ in een PRIVÉ repo met coredesk/ erin.
+# Eén keer: Settings > Secrets and variables > Actions > New repository
+# secret, naam ANTHROPIC_API_KEY (sleutel uit platform.claude.com).
+# Daarna: Actions > Claude agents > Run workflow (ook in de GitHub-app).
+name: Claude agents
+on:
+  workflow_dispatch:
+    inputs:
+      actie:
+        description: "plan = laat zien wat er verandert | toepassen = agents in je Console zetten | rapport = chef-rapport draaien"
+        type: choice
+        options: [plan, toepassen, rapport]
+        default: plan
+permissions:
+  contents: write
+concurrency: claude-agents
+jobs:
+  agents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    defaults:
+      run:
+        working-directory: coredesk/claude-agents/agents
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sleutel aanwezig?
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo "::error::Zet eerst de secret ANTHROPIC_API_KEY (Settings > Secrets and variables > Actions)"; exit 1; }
+      - uses: actions/setup-go@v5
+        if: inputs.actie != 'rapport'
+        with:
+          go-version: stable
+          cache: false
+      - name: ant installeren
+        if: inputs.actie != 'rapport'
+        run: |
+          go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Plan (verandert niets)
+        if: inputs.actie == 'plan'
+        run: ant apply --dry-run */agent.md chef/environment.yaml chef/deployment-uurrapport.yaml
+      - name: Toepassen
+        if: inputs.actie == 'toepassen'
+        run: ant apply --yes */agent.md chef/environment.yaml chef/deployment-uurrapport.yaml
+      - name: claude-lock.json bewaren
+        if: inputs.actie == 'toepassen'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add claude-lock.json
+          git diff --cached --quiet || { git commit -m "claude-agents: update claude-lock.json"; git push; }
+      - uses: actions/setup-python@v5
+        if: inputs.actie == 'rapport'
+        with:
+          python-version: "3.12"
+      - name: Chef-rapport
+        if: inputs.actie == 'rapport'
+        run: |
+          pip install -q -U anthropic
+          python ../github/run_rapport.py
+      - uses: actions/upload-artifact@v4
+        if: inputs.actie == 'rapport' && always()
+        with:
+          name: rapport
+          path: coredesk/claude-agents/agents/rapport.md
+          if-no-files-found: ignore

@@ -144,6 +144,6 @@ Op Railway: koppel de repo, zet Root Directory op `coredesk`, voeg een volume to
 
 - `claude-agents/agents/<naam>/agent.md`: 8 adviseurs op Haiku 5.5 en een chef op Sonnet 5.5.
 - De chef laat de 8 stemmen en schrijft een rapport in het Nederlands.
-- Zonder laptop gaat dit via GitHub: in de privé-kopie staat de workflow "Claude agents". Die zet de agents in je Console en draait een rapport, met `ANTHROPIC_API_KEY` als GitHub-secret.
+- Zonder laptop gaat dit via GitHub: in de privé-kopie staat de workflow "Claude agents" (`.github/workflows/claude-agents.yml`, bron: `claude-agents/github/`). Actie `plan` laat zien wat er verandert, `toepassen` zet de agents in je Console, `rapport` draait de chef. De sleutel staat als GitHub-secret `ANTHROPIC_API_KEY`.
 - Met een laptop: `ant auth login`, dan `ant apply` (zie `claude-agents/README.md`).
 - Het automatische schema staat uit.
