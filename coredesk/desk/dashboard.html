@@ -145,6 +145,13 @@ border:1px solid color-mix(in srgb,var(--c) 40%,transparent);transition:transfor
 .rdy.klaar .rdy-t i{background:var(--g)}.rdy.geld .rdy-t i{background:var(--y)}
 .rdy-d{font-size:12.5px;color:var(--mut);margin-top:8px;line-height:1.4}
 .cr{padding:14px;margin-bottom:12px}
+.fx{padding:14px;margin-bottom:12px}
+.fx-main{font-size:30px;font-weight:800;letter-spacing:-1px;margin:6px 0 2px}
+.fx-main.up{color:var(--g)}.fx-main.dn{color:var(--r)}
+.fx-v{font-weight:700;font-size:13px;margin:2px 0 6px}.fx-v.dn{color:var(--r)}.fx-v.up{color:var(--g)}
+.fx-l{font-size:12px;color:var(--mut);line-height:1.5}
+.fx-row{display:flex;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:12px}
+.fx-row b{flex:1}.fx-row span{color:var(--mut);white-space:nowrap}
 .cr-text{white-space:pre-wrap;word-break:break-word;font:13px/1.45 -apple-system,system-ui,sans-serif;margin:8px 0 0;max-height:420px;overflow:auto}
 .stx-h{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin:11px 0 6px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -226,6 +233,13 @@ h3[id^="j-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
   </div>
   <div class="ticker" id="ticker"></div>
   <div class="alert" id="alert"><b id="alert-t"></b><span id="alert-s"></span></div>
+  <div class="glass fx" id="fx" hidden>
+    <div class="row"><span class="lab">Focus · bot per trade</span><div class="sp"></div><span class="sub" id="fx-per">totaal</span></div>
+    <div class="fx-main mono" id="fx-main">–</div>
+    <div class="fx-v" id="fx-v"></div>
+    <div class="fx-l" id="fx-l"></div>
+    <div id="fx-rows"></div>
+  </div>
   <div class="glass stx" id="stx" aria-label="Status">
     <div class="stx-buy" id="stx-buy"><i></i><span id="stx-buy-t">status laden…</span></div>
     <div class="stx-why" id="stx-why"></div>
@@ -441,9 +455,26 @@ const SRC_NL={bot:"Bot",kopie:"Kopieën",sniper:"Sniper"};
 function fmtHold(s){ if(s==null) return "?"; s=Math.round(s); if(s<60) return s+"s"; if(s<3600) return Math.round(s/60)+"m"; return (s/3600).toFixed(1)+"u"; }
 function hhmm(ts){ return new Date(ts*1000).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"}); }
 let lastOvState=null;
+function pctTxt(v){ return v==null?"–":(v>0?"+":"")+v+"%"; }
+function renderFocus(ov){
+  const box=$("fx"); if(!ov.total||!ov.today) return;
+  const T=k=>ov.total.find(x=>x.source===k)||{}, D=k=>ov.today.find(x=>x.source===k)||{};
+  const b=T("bot"), bd=D("bot"); box.hidden=false;
+  const m=$("fx-main"); m.textContent=b.per_trade_pct==null?"–":pctTxt(b.per_trade_pct)+" per trade";
+  m.className="fx-main mono "+(b.per_trade_pct>0?"up":(b.per_trade_pct<0?"dn":""));
+  const v=$("fx-v"); v.textContent=b.verdict||""; v.className="fx-v "+((b.n||0)<10?"":(b.per_trade_pct>0?"up":(b.per_trade_pct<0?"dn":"")));
+  $("fx-l").textContent=`${b.n||0} verkopen · ${b.win_rate==null?"–":b.win_rate+"%"} groen · winst gem. ${pctTxt(b.avg_win_pct)} · verlies gem. ${pctTxt(b.avg_loss_pct)} · ${sol(b.net_sol||0)} SOL na kosten`;
+  const rows=$("fx-rows"); clear(rows);
+  [["Bot vandaag",bd],["Kopieën",T("kopie")],["Sniper",T("sniper")]].forEach(([name,x])=>{
+    const r=el("div","fx-row"); r.appendChild(el("b",null,name));
+    r.appendChild(el("span",null,x.n?`${pctTxt(x.per_trade_pct)}/trade · ${x.n}× · ${x.win_rate}% groen`:"geen verkopen"));
+    rows.appendChild(r);
+  });
+}
 function renderOverview(st){
   lastOvState=st;
   const ov=st.overview; if(!ov) return;
+  renderFocus(ov);
   const lim=$("ov-lim"); clear(lim);
   ov.limits.forEach(l=>{
     const pct=l.max>0?Math.min(100,100*l.used/l.max):0;

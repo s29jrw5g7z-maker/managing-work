@@ -232,11 +232,34 @@ def _source_stats(rows: list) -> list[dict]:
 
         def avg(xs):
             return round(sum(x["pnl_pct"] or 0 for x in xs) / len(xs), 1) if xs else None
+        aw, al = avg(wins), avg(losses)
         out.append({"source": src, "n": len(rs), "wins": len(wins),
                     "win_rate": round(100 * len(wins) / len(rs)) if rs else None,
-                    "avg_win_pct": avg(wins), "avg_loss_pct": avg(losses),
+                    "avg_win_pct": aw, "avg_loss_pct": al,
+                    "per_trade_pct": avg(rs),
+                    "breakeven_win_rate": (round(100 * -al / (aw - al)) if aw is not None and al is not None
+                                           and aw - al > 0 else None),
                     "net_sol": round(sum(r["sol"] or 0 for r in rs), 4)})
+        out[-1]["verdict"] = edge_verdict(out[-1])
     return out
+
+
+FOCUS_MIN_TRADES = 10
+
+
+def edge_verdict(x: dict) -> str:
+    """One Dutch line on whether a source makes money per trade (user 2026-12-10: "Zet dit op
+    main focus"). Display only; it changes nothing in the trading."""
+    n, pt = x["n"], x.get("per_trade_pct")
+    if not n or pt is None:
+        return "nog geen verkopen"
+    if n < FOCUS_MIN_TRADES:
+        return f"pas {n} verkopen: te weinig om iets te zeggen"
+    if pt < 0:
+        need = x.get("breakeven_win_rate")
+        extra = f"; nodig om quitte te spelen: {need}% groen" if need is not None else ""
+        return f"verliest structureel: gem. {pt}% per trade{extra}"
+    return f"wint gemiddeld +{pt}% per trade"
 
 
 def overview(conn, now: float | None = None) -> dict:

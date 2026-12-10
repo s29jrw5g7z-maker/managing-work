@@ -59,3 +59,17 @@ def test_export_has_trades_and_never_a_key(monkeypatch):
     text = _json.dumps(data, default=str)
     assert "SECRET-PRIVATE-KEY-VALUE" not in text and "SECRET-DASH-TOKEN" not in text
     assert "stop_loss_pct" in data["settings"]
+
+
+def test_focus_per_trade_and_verdict():
+    rows_ = [{"src": "bot", "sol": 0.02, "pnl_pct": 14.7}] * 4 + [{"src": "bot", "sol": -0.02, "pnl_pct": -12.8}] * 6
+    by = {x["source"]: x for x in dashboard._source_stats(rows_)}
+    b = by["bot"]
+    assert b["per_trade_pct"] == round((4 * 14.7 - 6 * 12.8) / 10, 1) == -1.8
+    assert b["breakeven_win_rate"] == 47
+    assert b["verdict"].startswith("verliest structureel") and "47% groen" in b["verdict"]
+    assert by["sniper"]["verdict"] == "nog geen verkopen"
+    few = dashboard._source_stats([{"src": "kopie", "sol": 0.01, "pnl_pct": 5.0}])
+    assert "te weinig" in {x["source"]: x for x in few}["kopie"]["verdict"]
+    good = dashboard._source_stats([{"src": "bot", "sol": 0.01, "pnl_pct": 5.0}] * 10)
+    assert good[0]["verdict"] == "wint gemiddeld +5.0% per trade"
