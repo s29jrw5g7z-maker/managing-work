@@ -52,20 +52,33 @@ def next_buy_sol(free_sol: float | None, position_sol: float) -> float | None:
     return position_sol
 
 
-def goal_reached() -> bool:
-    flag = Path(CONFIG.goal_stop_flag_path)
+def _flag_hit(path: str, level: float) -> bool:
+    flag = Path(path)
     try:
-        return CONFIG.goal_stop_sol > 0 and flag.exists() and flag.read_text().strip() == f"{CONFIG.goal_stop_sol:.4f}"
+        return level > 0 and flag.exists() and flag.read_text().strip() == f"{level:.4f}"
     except OSError:
         return False
+
+
+def _paused() -> bool:
+    return Path(CONFIG.pause_flag_path).exists()
+
+
+def goal_reached() -> bool:
+    """Goal hit and the desk still paused by it. Once the user lifts the pause the flag only stops
+    the same goal from firing twice; it no longer blocks buying (2026-12-10: the dashboard said
+    "koopt nu niet" while the pause was off and the bot could buy)."""
+    return _flag_hit(CONFIG.goal_stop_flag_path, CONFIG.goal_stop_sol) and _paused()
 
 
 def floor_reached() -> bool:
-    flag = Path(CONFIG.floor_stop_flag_path)
-    try:
-        return CONFIG.floor_stop_sol > 0 and flag.exists() and flag.read_text().strip() == f"{CONFIG.floor_stop_sol:.4f}"
-    except OSError:
-        return False
+    """Floor hit and the desk still paused by it (see goal_reached)."""
+    return _flag_hit(CONFIG.floor_stop_flag_path, CONFIG.floor_stop_sol) and _paused()
+
+
+def floor_spent() -> bool:
+    """Floor already hit and the pause lifted: this floor will not fire again."""
+    return _flag_hit(CONFIG.floor_stop_flag_path, CONFIG.floor_stop_sol) and not _paused()
 
 
 def brakes(*, paused: bool, flatten: bool, loss_today: float | None, loss_total: float | None, open_n: int,
@@ -100,7 +113,10 @@ def brakes(*, paused: bool, flatten: bool, loss_today: float | None, loss_total:
                     "detail": f"bij {CONFIG.goal_stop_sol:.2f} SOL" + ("" if wallet_value is None else f", nu {wallet_value:.3f}")})
     else:
         out.append({"name": "Doel-stop", "state": UIT, "detail": "geen doel ingesteld"})
-    if CONFIG.floor_stop_sol > 0:
+    if CONFIG.floor_stop_sol > 0 and floor_spent():
+        out.append({"name": "Bodem-stop", "state": UIT,
+                    "detail": f"{CONFIG.floor_stop_sol:.2f} SOL al geraakt, pauze opgeheven: gaat niet opnieuw af"})
+    elif CONFIG.floor_stop_sol > 0:
         out.append({"name": "Bodem-stop", "state": GERAAKT if floor_reached() else (ONBEKEND if wallet_value is None else ACTIEF),
                     "detail": f"bij {CONFIG.floor_stop_sol:.2f} SOL" + ("" if wallet_value is None else f", nu {wallet_value:.3f}")})
     else:

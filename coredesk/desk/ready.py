@@ -62,5 +62,6 @@ def readiness(*, live: bool, free_sol: float | None, next_buy: float | None, wal
     else:
         deposit = "Nog niet bijstorten: eerst moet de techniek werken, anders blijft het geld stil staan."
     if floor_room is not None and floor_room < (next_buy or 0.16):
-        deposit += f" Let op: de wallet staat {floor_room:.3f} SOL boven de vloer van {CONFIG.floor_stop_sol:.2f} SOL."
+        where = f"{floor_room:.3f} SOL boven" if floor_room >= 0 else f"{-floor_room:.3f} SOL onder"
+        deposit += f" Let op: de wallet staat {where} de vloer van {CONFIG.floor_stop_sol:.2f} SOL."
     return {"verdict": verdict, "short": short, "deposit": deposit, "deposit_ok": tech_ok, "checks": checks}

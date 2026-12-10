@@ -72,7 +72,9 @@ def test_verdict_too_little_sol_and_ok(monkeypatch):
 def test_verdict_goal_reached(monkeypatch, tmp_path):
     flag = tmp_path / "GOAL_STOP"
     flag.write_text("0.5600")
-    _cfg(monkeypatch, goal_stop_sol=0.56, goal_stop_flag_path=str(flag))
+    pause = tmp_path / "PAUSE"
+    pause.touch()
+    _cfg(monkeypatch, goal_stop_sol=0.56, goal_stop_flag_path=str(flag), pause_flag_path=str(pause))
     ok, why = status.buy_verdict(None, True, 0.6, 0.3)
     assert not ok and "doel" in why
     flag.write_text("0.4000")      # flag from an older goal does not count
@@ -82,7 +84,10 @@ def test_verdict_goal_reached(monkeypatch, tmp_path):
 def test_verdict_floor_reached(monkeypatch, tmp_path):
     flag = tmp_path / "FLOOR_STOP"
     flag.write_text("0.1100")
-    _cfg(monkeypatch, goal_stop_sol=0.0, floor_stop_sol=0.11, floor_stop_flag_path=str(flag))
+    pause = tmp_path / "PAUSE"
+    pause.touch()
+    _cfg(monkeypatch, goal_stop_sol=0.0, floor_stop_sol=0.11, floor_stop_flag_path=str(flag),
+         pause_flag_path=str(pause))
     ok, why = status.buy_verdict(None, True, 0.6, 0.3)
     assert not ok and "bodem" in why
     names = {b["name"]: b for b in status.brakes(paused=True, flatten=False, loss_today=0.0, loss_total=0.0,
@@ -205,3 +210,15 @@ def test_timeline_unconfirmed_order_and_bad_json():
 
 def test_timeline_empty():
     assert status.timeline([], {}, {}, {}) == []
+
+
+def test_floor_flag_without_pause_does_not_block(monkeypatch, tmp_path):
+    flag = tmp_path / "FLOOR_STOP"
+    flag.write_text("0.1100")
+    _cfg(monkeypatch, goal_stop_sol=0.0, floor_stop_sol=0.11, floor_stop_flag_path=str(flag),
+         pause_flag_path=str(tmp_path / "PAUSE"))           # the user lifted the pause
+    assert status.buy_verdict(None, True, 0.09, 0.05)[0] is True
+    names = {b["name"]: b for b in status.brakes(paused=False, flatten=False, loss_today=0.0, loss_total=0.0,
+             open_n=0, buys_hour=0, wallet_value=0.109, sniper_on=True, sniper_pause=None,
+             free_sol=0.09, next_buy=0.05)}
+    assert names["Bodem-stop"]["state"] == status.UIT and "niet opnieuw" in names["Bodem-stop"]["detail"]

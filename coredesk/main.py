@@ -78,7 +78,12 @@ def main() -> None:
             if bal < CONFIG.live_sol_reserve:
                 raise SystemExit(f"LIVE: te weinig SOL op {pub} ({bal:.4f}, nodig minstens "
                                  f"{CONFIG.live_sol_reserve} voor de fees). Gestopt.")
-            if bal < need:
+            if CONFIG.compounder_pct > 0:
+                from desk.executor import compounder_size
+                desk_buy = compounder_size(int((bal - CONFIG.live_sol_reserve) * LAMPORTS_PER_SOL)) / LAMPORTS_PER_SOL
+                print(f"LIVE: desk koopt {CONFIG.compounder_pct:g}% van de vrije SOL: nu {desk_buy:.4f} SOL per koop"
+                      + ("" if desk_buy else " (te weinig vrij)") + "; kopie en sniper gebruiken hun eigen vaste inzet.")
+            elif bal < need:
                 print(f"LIVE: {bal:.4f} SOL is minder dan een trade ({need:.4f}); de bot bewaakt de open "
                       f"posities en koopt pas weer als er genoeg SOL vrij is.")
         if a.dashboard:
