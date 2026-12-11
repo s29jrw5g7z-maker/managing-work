@@ -732,15 +732,20 @@ class FastClimbSniperEngine:
         backoff, failures = 1.0, 0
         while True:
             try:
-                async with websockets.connect(self._ws_url(failures), ping_interval=20, max_size=None) as ws:
+                url = self._ws_url(failures)
+                async with websockets.connect(url, ping_interval=20, max_size=None) as ws:
                     await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe",
                                               "params": [{"mentions": [str(PUMP)]}, {"commitment": "processed"}]}))
-                    logger.info("log stream on %s", rpc._host(self._ws_url(failures)))   # host only
-                    backoff, failures = 1.0, 0
+                    logger.info("log stream on %s", rpc._host(url))   # host only
+                    backoff = 1.0
                     while True:
                         # pump.fun logs arrive every second; silence means a stalled stream
-                        # (2026-12-11: PublicNode went quiet for 50 min with the socket open)
+                        # (2026-12-11: PublicNode accepted the subscription, then sent nothing).
+                        # The rotation only resets once real logs arrive, so a silent RPC is
+                        # passed over instead of being picked again after every reconnect.
                         msg = await asyncio.wait_for(ws.recv(), STREAM_IDLE_SECONDS)
+                        if failures and "logsNotification" in (msg if isinstance(msg, str) else msg.decode("utf-8", "replace"))[:200]:
+                            failures = 0
                         await self._on_message(msg)
             except asyncio.CancelledError:
                 raise
