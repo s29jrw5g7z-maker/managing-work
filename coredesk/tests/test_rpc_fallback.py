@@ -260,3 +260,57 @@ def test_sniper_stream_falls_back_to_reserve_websocket(monkeypatch):
     assert ex._ws_url(1) == "wss://solana-mainnet.g.alchemy.com/v2/SECRETKEY2"  # Alchemy serves logsSubscribe
     assert ex._ws_url(2).startswith("wss://solana-mainnet.core.chainstack.com")
     assert ex._ws_url(3).startswith("wss://mainnet.helius-rpc.com")          # and round again
+
+
+def test_rpc_that_refuses_a_method_is_skipped_for_that_method_only(monkeypatch):
+    """2026-12-11: PublicNode answered 403 'Indexed requests require a personal token' to
+    getTokenLargestAccounts and was then paused for every read, blockhash included."""
+    pn, pocket = "https://solana-rpc.publicnode.com", "https://solana.api.pocket.network"
+    _setup(monkeypatch, second=f"{pn},{pocket}")
+    seen = []
+
+    def handler(request):
+        host = request.url.host
+        method = __import__("json").loads(request.content)["method"]
+        seen.append((host, method))
+        if "helius" in host:
+            return httpx.Response(429)
+        if "publicnode" in host and method == "getTokenLargestAccounts":
+            return httpx.Response(403, json={"error": {"code": -32602, "message": "Indexed requests require a personal token"}})
+        return httpx.Response(200, json={"result": host})
+
+    assert _run(handler, "getTokenLargestAccounts") == "solana.api.pocket.network"
+    assert rpc._stat(pn)["until"] == 0.0                                # not paused
+    seen.clear()
+    assert _run(handler, "getLatestBlockhash") == "solana-rpc.publicnode.com"   # still used for other reads
+    seen.clear()
+    assert _run(handler, "getTokenLargestAccounts") == "solana.api.pocket.network"
+    assert ("solana-rpc.publicnode.com", "getTokenLargestAccounts") not in seen  # skipped for an hour
+
+
+def test_declined_by_every_reserve_still_fails_closed(monkeypatch):
+    _setup(monkeypatch, second="https://solana.api.pocket.network")
+
+    def handler(request):
+        if "helius" in request.url.host:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"error": {"code": -32010, "message": "Tokenkeg excluded from account secondary indexes"}})
+
+    try:
+        _run(handler, "getTokenAccountsByOwner")
+        raise AssertionError("must raise")
+    except rpc.RPCError:
+        pass
+
+
+def test_a_real_error_answer_is_not_mistaken_for_a_refusal(monkeypatch):
+    _setup(monkeypatch)
+
+    def handler(request):
+        return httpx.Response(200, json={"error": {"code": -32602, "message": "Invalid param: WrongSize"}})
+
+    try:
+        _run(handler, "getAccountInfo")
+        raise AssertionError("must raise")
+    except rpc.RPCError:
+        pass

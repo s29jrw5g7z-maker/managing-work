@@ -82,6 +82,15 @@ FALLBACK_USED = {"n": 0}   # reads answered by a reserve RPC since start (dashbo
 COOL_START, COOL_MAX = 15.0, 600.0
 FAILOVER_STATUS = (401, 403, 429, 502, 503, 504)   # dead key or overloaded: ask the next RPC
 _HEALTH: dict[str, dict] = {}   # keyed by full URL in memory only; never returned as is
+# Free RPCs refuse some heavy "indexed" reads (2026-12-11: PublicNode 403 "Indexed requests require
+# a personal token" on getTokenLargestAccounts, Pocket -32010 "excluded from account secondary
+# indexes"). That refusal is about the method, not the RPC: skip that RPC for that method for an
+# hour, ask the next one, and do not pause it for the reads it does serve.
+DECLINE_SECONDS = 3600.0
+DECLINE_MARKERS = ("personal token", "request blocked", "request declined", "declined",
+                   "excluded from account secondary indexes", "method not found", "not supported",
+                   "not available on")
+_DECLINED: dict[tuple[str, str], float] = {}
 
 
 def _host(url: str) -> str:
@@ -132,6 +141,19 @@ def health_rows() -> list[dict]:
     return rows
 
 
+def _declined(resp: httpx.Response) -> bool:
+    """This RPC does not serve this method at all (see DECLINE_MARKERS), as opposed to being busy."""
+    if resp.status_code not in (200, 400, 402, 403, 405):
+        return False
+    try:
+        text = resp.text.lower()
+    except Exception:  # noqa: BLE001
+        return False
+    if resp.status_code == 200 and '"error"' not in text:
+        return False
+    return any(m in text for m in DECLINE_MARKERS)
+
+
 def _busy(resp: httpx.Response) -> bool:
     return resp.status_code in FAILOVER_STATUS or (resp.status_code == 200 and _rate_limited_body(resp))
 
@@ -156,7 +178,8 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
     A real JSON-RPC answer (also an error) is final: no second opinion, fail closed."""
     chain = [CONFIG.solana_rpc_url] + ([] if method in WRITES else reserve_urls())
     now = time.monotonic()
-    usable = [u for u in chain if _stat(u)["until"] <= now] or chain[:1]
+    served = [u for u in chain if _DECLINED.get((u, method), 0.0) <= now] or chain[:1]
+    usable = [u for u in served if _stat(u)["until"] <= now] or served[:1]
     resp = last = None
     for i, url in enumerate(usable):
         st = _stat(url)
@@ -167,6 +190,10 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
             st["err"] += 1
             if len(usable) == 1:
                 raise
+            continue
+        if len(usable) > 1 and _declined(got):
+            _DECLINED[(url, method)] = time.monotonic() + DECLINE_SECONDS   # method only; no pause
+            last = got
             continue
         if _busy(got):
             st["busy"] += 1

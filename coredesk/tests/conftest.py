@@ -43,6 +43,7 @@ def fresh_http():
     from desk.sources import dexscreener
     from desk import agents, rpc
     rpc._HEALTH.clear()
+    rpc._DECLINED.clear()
     http.reset()
     dexscreener.reset()
     agents.BOUGHT.clear()
