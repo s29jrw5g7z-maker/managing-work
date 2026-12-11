@@ -287,3 +287,48 @@ def test_profit_lock_needs_a_real_peak_and_can_be_switched_off(monkeypatch):
     import dataclasses
     monkeypatch.setattr(fastclimb, "CONFIG", dataclasses.replace(CONFIG, fc_profit_lock_sol=0.0))
     assert fastclimb.profit_lock(start + 600) is None
+
+
+def test_silent_log_stream_reconnects_to_the_next_rpc(monkeypatch):
+    """2026-12-11: PublicNode kept the socket open but sent nothing for 50 minutes."""
+    import asyncio
+
+    hosts, got = [], []
+
+    class FakeWS:
+        def __init__(self, url):
+            self.url = url
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def send(self, _):
+            pass
+
+        async def recv(self):
+            if len(hosts) == 1:          # the first stream goes silent
+                await asyncio.sleep(3600)
+            return "{}"
+
+    def fake_connect(url, **_):
+        hosts.append(url)
+        return FakeWS(url)
+
+    async def on_message(msg):
+        got.append(msg)
+        if len(got) >= 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(fc, "STREAM_IDLE_SECONDS", 0.05)
+    monkeypatch.setattr(fc.websockets, "connect", fake_connect)
+    monkeypatch.setattr(fc.rpc, "reserve_urls", lambda: ["https://reserve.example"])
+    eng = fc.FastClimbSniperEngine()
+    monkeypatch.setattr(eng, "_on_message", on_message)
+    try:
+        asyncio.run(eng._stream_loop())
+    except asyncio.CancelledError:
+        pass
+    assert len(hosts) == 2 and hosts[1] == "wss://reserve.example" and got == ["{}", "{}"]

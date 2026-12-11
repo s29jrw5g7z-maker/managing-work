@@ -62,6 +62,7 @@ JITO_TIP_FALLBACK = [
 CREATE_EVENT = bytes.fromhex("1b72a94ddeeb6376")
 TRADE_EVENT = bytes.fromhex("bddb7fd34ee661ee")
 GLOBAL_ACCOUNT = bytes.fromhex("a7e8e8b1c86c727f")
+STREAM_IDLE_SECONDS = 60.0   # no pump.fun log for this long = stalled stream, reconnect
 BUY_EXACT_SOL_IN = bytes.fromhex("38fc74089edfcd5f")
 BUY = bytes.fromhex("66063d1201daebea")
 SELL = bytes.fromhex("33e685a4017f83ad")
@@ -457,7 +458,8 @@ class LiveExecutor:
 
     async def rpc(self, method: str, params: list) -> Any:
         # Same chain as the desk (2026-12-10): reads fall over to the reserve RPCs when the
-        # first is rate limited, an RPC in its 429 pause is skipped, writes stay on the first.
+        # first is rate limited, an RPC in its 429 pause is skipped; a write goes to a reserve
+        # only when the first refuses it with 429/5xx (2026-12-11).
         return await rpc._rpc(self.client, method, params)
 
     async def setup(self) -> None:
@@ -735,10 +737,16 @@ class FastClimbSniperEngine:
                                               "params": [{"mentions": [str(PUMP)]}, {"commitment": "processed"}]}))
                     logger.info("log stream on %s", rpc._host(self._ws_url(failures)))   # host only
                     backoff, failures = 1.0, 0
-                    async for msg in ws:
+                    while True:
+                        # pump.fun logs arrive every second; silence means a stalled stream
+                        # (2026-12-11: PublicNode went quiet for 50 min with the socket open)
+                        msg = await asyncio.wait_for(ws.recv(), STREAM_IDLE_SECONDS)
                         await self._on_message(msg)
             except asyncio.CancelledError:
                 raise
+            except asyncio.TimeoutError:
+                logger.warning("log stream silent for %.0fs, reconnecting", STREAM_IDLE_SECONDS)
+                failures += 1
             except Exception as exc:  # noqa: BLE001
                 logger.warning("log stream dropped (%s), reconnecting", type(exc).__name__)
                 failures += 1
