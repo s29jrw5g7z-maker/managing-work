@@ -574,6 +574,9 @@ class Position:
     mayhem: bool = False
 
 
+ORPHAN_CHECKS, ORPHAN_WAIT_S = 4, 3.0   # after an unconfirmed buy: look for the tokens 4x, 3 s apart
+
+
 def sniper_size_lamports() -> int:
     """The sniper's own fixed stake; it no longer grows with STACK_SIZE_SOL (0.14 SOL losses
     on 2026-12-09 after the stack went to 0.7). Never above the core position size."""
@@ -804,6 +807,8 @@ class FastClimbSniperEngine:
                              {"fastclimb": type(exc).__name__})
                 return
             if not ok:
+                ok = await self._landed_anyway(mint, ln.token_program)
+            if not ok:
                 db.log_order(ln.mint, "buy", "live", size / LAMPORTS_PER_SOL, None, 0, sig, "failed",
                              {"fastclimb": "not confirmed"})
                 return
@@ -1003,8 +1008,56 @@ class FastClimbSniperEngine:
             if str(bonding_curve_pda(Pubkey.from_string(pos.mint))) == curve:
                 self._price_update(pos.mint, vsol, vtoken, time.monotonic(), None)
 
+    async def _landed_anyway(self, mint: Pubkey, token_program: Pubkey) -> bool:
+        """2026-12-11 01:33: a snipe landed on-chain while getSignatureStatuses kept answering 429,
+        so it was booked as "not confirmed" and the tokens sat in the wallet without a stop.
+        Before giving up, look for the tokens themselves a few times."""
+        for _ in range(ORPHAN_CHECKS):
+            await asyncio.sleep(ORPHAN_WAIT_S)
+            if (await self.exec.token_balance(mint, token_program) or 0) > 0:
+                logger.warning("sniper buy %s not confirmed in time, but the tokens arrived: position opened",
+                               str(mint))
+                return True
+        return False
+
+    async def _adopt_orphans(self) -> int:
+        """At start: a buy booked as "not confirmed" in the last day whose tokens are in the
+        wallet becomes an open sniper position again, so its stop and trail watch it."""
+        from .guard import LAMPORTS_PER_SOL
+        since = time.time() - 24 * 3600
+        with db.connect() as conn:
+            rows = conn.execute("SELECT mint, size_sol FROM orders WHERE side='buy' AND mode='live' AND "
+                                "status='failed' AND ts > ? AND detail_json LIKE '%not confirmed%' "
+                                "ORDER BY ts DESC", (since,)).fetchall()
+        adopted, seen = 0, set()
+        for mint_s, size_sol in rows:
+            if mint_s in seen or db.has_open_position(mint_s) or not size_sol:
+                continue
+            seen.add(mint_s)
+            try:
+                minfo = await self.exec.rpc("getAccountInfo", [mint_s, {"encoding": "base64"}])
+                program = Pubkey.from_string(minfo["value"]["owner"])
+                bal = await self.exec.token_balance(Pubkey.from_string(mint_s), program)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("orphan check %s failed: %s", mint_s, type(exc).__name__)
+                continue
+            if not bal:
+                continue
+            entry = size_sol * LAMPORTS_PER_SOL / bal   # SOL lamports per raw token, as for a normal snipe
+            db.open_position(mint_s, mint_s[:6], entry, size_sol, entry_costs_sol=None, mode="pump",
+                             slippage_pct=CONFIG.fc_buy_slippage_pct, agree=None)
+            db.log_event("info", f"Sniper-koop {mint_s[:6]} was toch gelukt: nu bewaakt door stop en trail",
+                         mint_s, mint_s[:6])
+            logger.warning("adopted sniper buy %s that was booked as not confirmed", mint_s)
+            adopted += 1
+        return adopted
+
     # ---- restart: take back open sniper positions
     async def _restore(self) -> None:
+        try:
+            await self._adopt_orphans()
+        except Exception as exc:  # noqa: BLE001  never blocks the restore of known positions
+            logger.warning("orphan adoption failed: %s", type(exc).__name__)
         for row in db.open_positions():
             if row["mode"] != "pump":
                 continue
