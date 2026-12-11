@@ -103,3 +103,11 @@ def test_spent_floor_is_not_mentioned(monkeypatch):
     monkeypatch.setattr(status, "floor_spent", lambda: True)
     r = _r(monkeypatch, free_sol=0.105, wallet_value=0.109, next_buy=0.063)
     assert "vloer" not in r["deposit"]
+
+
+def test_main_rpc_that_answers_429_is_not_ok(monkeypatch):
+    """2026-12-11: Helius gave 429 to everything while the dashboard said "Eigen RPC: ok"."""
+    r = _r(monkeypatch, main_rpc={"state": "fout"})
+    rpc_check = next(c for c in r["checks"] if c["name"].startswith("Eigen RPC"))
+    assert not rpc_check["ok"] and "SOLANA_RPC_URL" in rpc_check["detail"] and r["verdict"] == "nee"
+    assert _r(monkeypatch, main_rpc={"state": "vers"})["verdict"] == "klaar"

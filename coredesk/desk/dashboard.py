@@ -486,7 +486,8 @@ def status_block(top: dict, open_pos: list, ov: dict, wallet: dict, desk_balance
         sniper_status = None
     readiness = ready.readiness(live=live, free_sol=free, next_buy=nxt, wallet_value=value,
                                 health_rows=health_rows, sniper_status=sniper_status, kill=loss_kill(),
-                                paused=loop.paused(), goal_hit=status.goal_reached(), floor_hit=status.floor_reached())
+                                paused=loop.paused(), goal_hit=status.goal_reached(), floor_hit=status.floor_reached(),
+                                main_rpc=(rpc.health_rows() or [None])[0])
     prices_ts = min((risk.PRICE_TS.get(p["mint"]) or 0 for p in open_pos if p["mode"] != "pump"), default=None) \
         or risk.LAST_CHECK["ts"]
     return {

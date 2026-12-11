@@ -21,10 +21,16 @@ def _check(name: str, ok: bool, detail: str) -> dict:
 
 def readiness(*, live: bool, free_sol: float | None, next_buy: float | None, wallet_value: float | None,
               health_rows: list[dict], sniper_status: str | None, kill: str | None, paused: bool,
-              goal_hit: bool, floor_hit: bool) -> dict:
+              goal_hit: bool, floor_hit: bool, main_rpc: dict | None = None) -> dict:
+    """main_rpc: the first row of rpc.health_rows(), the main RPC's own answers. Its state counts
+    too (2026-12-11: Helius answered 429 to everything while this said "ok", because the reads
+    went through the reserves and every data source looked healthy)."""
     host = urlparse(CONFIG.solana_rpc_url or "").hostname or ""
     rpc_rows = [h for h in health_rows if "RPC" in h["name"] or "Helius" in h["name"]]
     rpc_bad = [h for h in rpc_rows if not h.get("healthy")]
+    if main_rpc and main_rpc.get("state") in ("fout", "oud"):
+        rpc_bad = [{"name": "hoofd-RPC", "last_error": "geeft 429 of fouten; de bot leest via de gratis "
+                    "reserves, de houderscheck wacht op een nieuwe key in SOLANA_RPC_URL"}] + rpc_bad
     other_bad = [h for h in health_rows if not h.get("healthy") and h not in rpc_rows]
 
     tech = [
