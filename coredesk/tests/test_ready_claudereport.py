@@ -30,7 +30,7 @@ def test_waits_for_money(monkeypatch):
 
 def test_public_rpc_is_not_ready(monkeypatch):
     r = _r(monkeypatch, rpc="https://api.mainnet-beta.solana.com")
-    assert r["verdict"] == "nee" and not r["deposit_ok"] and "Helius" in r["short"]
+    assert r["verdict"] == "nee" and not r["deposit_ok"] and "Eigen RPC" in r["short"]
     assert "Nog niet bijstorten" in r["deposit"]
 
 

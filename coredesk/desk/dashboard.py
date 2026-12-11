@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agents, callout, claudereport, copywallets, copywatch, db, guard, helius, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
+from . import agents, callout, claudereport, copywallets, copywatch, db, guard, learn, loop, report, scout, shadow, solprice, status, tracing, votetest, wallethist, walletbal, risk
 from . import ready, rpc
 from .config import CONFIG, on_railway
 from .infra import health
@@ -51,7 +51,7 @@ def connections() -> list[dict]:
     rpc_host = urlparse(CONFIG.solana_rpc_url).hostname or ""
     copy_n = len(agents.load_copy_wallets())
     return [
-        {"name": "Eigen Solana RPC (bv. Helius)", "ok": rpc_host not in PUBLIC_RPC_HOSTS,
+        {"name": "Eigen Solana RPC (bv. Alchemy, QuickNode)", "ok": rpc_host not in PUBLIC_RPC_HOSTS,
          "note": "nodig: publieke RPC geeft 429 op holder-checks" if rpc_host in PUBLIC_RPC_HOSTS else "gekoppeld"},
         {"name": "Anthropic API key (Claude veto)", "ok": bool(CONFIG.anthropic_api_key),
          "note": "gekoppeld: Claude kijkt mee en mag alleen blokkeren" if CONFIG.anthropic_api_key
@@ -61,9 +61,8 @@ def connections() -> list[dict]:
          "note": "alleen voor live, nooit in chat"},
         {"name": "Copy-wallets (COPY)", "ok": copy_n > 0,
          "note": f"{copy_n} wallets gevolgd (lijst onder 'Wallets die COPY kopieert')"},
-        {"name": "Helius Parsed Events (ALPHA, WHALE)", "ok": bool(helius.api_key()),
-         "note": "gekoppeld via je Helius-key, 10 credits per coin" if helius.api_key()
-         else "nodig: Helius-RPC-URL of HELIUS_API_KEY, anders onthouden ALPHA en WHALE zich"},
+        {"name": "Swapdata ALPHA, WHALE (GeckoTerminal)", "ok": True,
+         "note": "gratis, geen key (vervangt Helius sinds 11 december)"},
         {"name": "PumpPortal, GeckoTerminal, DexScreener, RugCheck", "ok": True, "note": "gratis, geen key"},
         {"name": "Dashboard-wachtwoord (DASHBOARD_TOKEN)", "ok": bool(CONFIG.dashboard_token),
          "note": "nodig als je dit op je telefoon opent"},

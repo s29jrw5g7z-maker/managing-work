@@ -159,3 +159,14 @@ def no_jupiter_prices(monkeypatch):
     async def none(mints):
         return {}
     monkeypatch.setattr(jupiter, "get_prices", none)
+
+
+@pytest.fixture(autouse=True)
+def no_gecko_trades(monkeypatch):
+    """WHALE and ALPHA read GeckoTerminal trades (since 2026-12-11); tests stay
+    offline: no data unless a test supplies its own trades."""
+    from desk.sources import geckoterminal
+
+    async def none(pool):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(geckoterminal, "trades", none)

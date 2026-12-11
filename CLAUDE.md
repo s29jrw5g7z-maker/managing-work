@@ -29,7 +29,7 @@ Python bot in `grokbot/`, entry point `main.py`. Runbook and go-live checklist: 
 - Hosting is Railway from the user's iPhone (`coredesk/IPHONE.md`, `coredesk/Dockerfile`). The dashboard needs `DASHBOARD_TOKEN` off-localhost; pause and flatten are dashboard buttons (`/api/pause`, `/api/flatten`, cookie + `X-Desk` header).
 - On 2026-12-09 at 18:40 the user asked to put the bot back as it was at the sniper trade of 18:04 ("Maak de bot hoe die was toen die deze trade deed"): the trading code is that of commit b17e994 again, so the agents vote only on coins that pass the filter (the 18:22 watch feature is removed). The dashboard overview (brakes, result per source, every sale, sniper funnel) stays; it only reads.
 - Read `coredesk/LESSONS.md` before changing coredesk, and add a dated line to it when something new is learned.
-- RPC error messages must never include the RPC URL (a Helius URL carries the API key); see `RPCError` in `coredesk/desk/rpc.py` and `HeliusError` in `coredesk/desk/helius.py` (WHALE and ALPHA, Parsed Events).
+- RPC error messages must never include the RPC URL (a Helius URL carries the API key); see `RPCError` in `coredesk/desk/rpc.py` and `HeliusError` in `coredesk/desk/helius.py`. Since 2026-12-11 WHALE and ALPHA read GeckoTerminal trades (`coredesk/desk/swaps.py`), not Helius (user: "vervang helius gewoon").
 
 ## Secrets
 - Never read, print, log or commit `.env`, `SOLANA_PRIVATE_KEY` or any API key. Never ask the user to paste a key into chat.

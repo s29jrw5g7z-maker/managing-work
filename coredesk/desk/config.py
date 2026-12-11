@@ -145,7 +145,7 @@ class Config:
     volume_spike_x: float = field(default_factory=lambda: _float("VOLUME_SPIKE_X", 2.0))
     volume_fade_x: float = field(default_factory=lambda: _float("VOLUME_FADE_X", 0.5))
     trend_top_n: int = field(default_factory=lambda: _int("TREND_TOP_N", 20))
-    # WHALE and ALPHA read the latest swaps in the pool (Helius Parsed Events, 10 credits per coin).
+    # WHALE and ALPHA read the latest swaps in the pool (GeckoTerminal trades, free; was Helius until 2026-12-11).
     swaps_sample: int = field(default_factory=lambda: _int("SWAPS_SAMPLE", 100))
     whale_min_sol: float = field(default_factory=lambda: _float("WHALE_MIN_SOL", 3.0))
     whale_min_buyers: int = field(default_factory=lambda: _int("WHALE_MIN_BUYERS", 2))

@@ -106,7 +106,7 @@ def test_dashboard_state_has_no_secrets(fakes, good, monkeypatch):
     for s in ("SECRET", "helius-rpc"):
         assert s not in blob
     conn = {c["name"]: c["ok"] for c in st["connections"]}
-    assert conn["Eigen Solana RPC (bv. Helius)"] and conn["Anthropic API key (Claude veto)"]
+    assert conn["Eigen Solana RPC (bv. Alchemy, QuickNode)"] and conn["Anthropic API key (Claude veto)"]
     assert st["latest"]["result"] == "bought" and len(st["agents"]) == 8
     assert st["open"][0]["symbol"] == "GOOD"
 

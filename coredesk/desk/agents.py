@@ -8,7 +8,8 @@ import asyncio
 import logging
 import time
 
-from . import helius, rpc, scout
+from . import helius, rpc, scout, swaps
+from .sources import geckoterminal
 from .candidate import Candidate
 from .config import CONFIG
 from .infra import health, http
@@ -73,21 +74,20 @@ def surge(c: Candidate) -> dict:
 
 
 async def swap_flow(c: Candidate) -> tuple[helius.Flow | None, str]:
-    """The latest swaps in the coin's pool, shared by ALPHA and WHALE.
+    """The latest swaps in the coin's pool, shared by ALPHA and WHALE, from
+    GeckoTerminal (free, no key; Helius was replaced on 2026-12-11).
     Returns (flow, "") or (None, reason); without data both abstain."""
-    if not helius.api_key():
-        return None, "niet gekoppeld (Helius-key nodig)"
     if not c.pool_address:
         return None, "geen pool-adres"
     try:
-        rows = await helius.pool_history(c.pool_address, CONFIG.swaps_sample)
+        rows = await swaps.pool_trades(c.pool_address)
     except Exception as exc:  # noqa: BLE001  no data is not a yes
-        msg = str(exc) if isinstance(exc, helius.HeliusError) else type(exc).__name__
+        msg = "429, even pauze" if isinstance(exc, geckoterminal.Backoff) else type(exc).__name__
         logger.info("swap history failed for %s: %s", c.symbol, msg)
-        health.fail("Helius swaps (ALPHA, WHALE)", msg)
-        return None, f"Helius fout ({msg.rsplit(': ', 1)[-1]})"
-    health.ok("Helius swaps (ALPHA, WHALE)")
-    return helius.flow_from(rows, c.mint), ""
+        health.fail("GeckoTerminal swaps (ALPHA, WHALE)", msg)
+        return None, f"swapdata fout ({msg})"
+    health.ok("GeckoTerminal swaps (ALPHA, WHALE)")
+    return swaps.flow_from_trades(rows, c.mint, CONFIG.swaps_sample), ""
 
 
 def alpha(flow: helius.Flow | None, why: str = "") -> dict:

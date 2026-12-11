@@ -34,8 +34,8 @@ def readiness(*, live: bool, free_sol: float | None, next_buy: float | None, wal
     other_bad = [h for h in health_rows if not h.get("healthy") and h not in rpc_rows]
 
     tech = [
-        _check("Eigen RPC (Helius)", host not in PUBLIC_RPC_HOSTS and not rpc_bad,
-               "publieke RPC: zet je Helius-link in Railway (SOLANA_RPC_URL)" if host in PUBLIC_RPC_HOSTS
+        _check("Eigen RPC", host not in PUBLIC_RPC_HOSTS and not rpc_bad,
+               "publieke RPC: zet je eigen RPC-link (bv. Alchemy of QuickNode) in Railway (SOLANA_RPC_URL)" if host in PUBLIC_RPC_HOSTS
                else (f"{rpc_bad[0]['name']}: {rpc_bad[0].get('last_error') or 'fouten'}" if rpc_bad
                      else "antwoordt")),
         _check("Databronnen", not other_bad,
