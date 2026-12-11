@@ -235,7 +235,7 @@ PRICE_TS: dict[str, float] = {}
 LAST_CHECK: dict = {"ts": None}
 
 _amounts: dict[str, int] = {}   # mint -> token amount held (fixed while the position is open)
-MAX_PRICE_MULT = 20.0          # a price above 20x the entry is treated as a glitch (see check_all)
+MAX_PRICE_MULT = 100.0         # a price above 100x the entry is treated as a glitch (see check_all)
 QUOTE_BELOW_PCT = 3.0           # quote positions the screen shows under +3%: a lagging feed hides a drop
 
 

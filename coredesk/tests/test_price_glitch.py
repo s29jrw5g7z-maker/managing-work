@@ -18,17 +18,17 @@ def _open(mint="TWO", size=0.0587, entry=1.0, last=None):
 
 def test_open_value_is_capped_at_20x():
     _open(last=9027.0)
-    assert abs(walletbal.open_value_sol() - 0.0587 * 20) < 1e-9
+    assert abs(walletbal.open_value_sol() - 0.0587 * walletbal.MAX_VALUE_MULT) < 1e-9
 
 
 def test_glitch_cannot_trip_goal_stop(monkeypatch, tmp_path):
     from desk import config
-    cfg = dataclasses.replace(walletbal.CONFIG, goal_stop_sol=2.0, goal_stop_flag_path=str(tmp_path / "GOAL"))
+    cfg = dataclasses.replace(walletbal.CONFIG, goal_stop_sol=6.0, goal_stop_flag_path=str(tmp_path / "GOAL"))
     monkeypatch.setattr(walletbal, "CONFIG", cfg)
     _open(last=9027.0)
     monkeypatch.setitem(walletbal._state, "sol", 0.04)
     monkeypatch.setitem(walletbal._state, "tokens_sol", None)
-    assert walletbal.check_goal_stop() is False                        # 0.04 + 1.17 < 2.0
+    assert walletbal.check_goal_stop() is False                        # 0.04 + 0.0587 x 100 < 6.0
     assert not os.path.exists(cfg.pause_flag_path)
 
 
@@ -41,7 +41,7 @@ def test_token_value_capped_per_mint(monkeypatch):
         return [{"mint": "TWO", "ui": 1000.0}, {"mint": "DUST", "ui": 5.0}]
 
     async def pairs(mints, max_age=30.0):
-        return [{"baseToken": {"address": "TWO"}, "priceUsd": "1000", "liquidity": {"usd": 1}},
+        return [{"baseToken": {"address": "TWO"}, "priceUsd": "100000", "liquidity": {"usd": 1}},
                 {"baseToken": {"address": "DUST"}, "priceUsd": "50", "liquidity": {"usd": 1}}]
     monkeypatch.setattr(rpc, "get_token_accounts", accounts)
     monkeypatch.setattr(dexscreener, "get_pairs_for_mints", pairs)
@@ -49,7 +49,7 @@ def test_token_value_capped_per_mint(monkeypatch):
                         lambda ps, m: next(p for p in ps if p["baseToken"]["address"] == m))
     monkeypatch.setattr(solprice, "usd", lambda now=None: 50.0)
     value, n = asyncio.run(walletbal.tokens_value_sol("W"))
-    assert n == 2 and abs(value - (0.05 * 20 + walletbal.LEFTOVER_CAP_SOL)) < 1e-9
+    assert n == 2 and abs(value - (0.05 * walletbal.MAX_VALUE_MULT + walletbal.LEFTOVER_CAP_SOL)) < 1e-9
 
 
 def test_risk_skips_impossible_price(monkeypatch):
@@ -60,7 +60,7 @@ def test_risk_skips_impossible_price(monkeypatch):
     monkeypatch.setattr(risk, "_fetch_prices", prices)
     assert asyncio.run(risk.check_all()) == []
     pos = db.open_positions()[0]
-    assert (pos["peak_price_usd"] or 1.0) < 20                         # no impossible peak stored
+    assert (pos["peak_price_usd"] or 1.0) < 100                         # no impossible peak stored
 
 
 def test_old_goal_flags_are_reset_new_ones_stay(monkeypatch, tmp_path):
@@ -74,3 +74,13 @@ def test_old_goal_flags_are_reset_new_ones_stay(monkeypatch, tmp_path):
     monkeypatch.setattr(loop, "CONFIG", cfg)
     assert loop.reset_old_goal_flags() == 1
     assert not goal.exists() and wgoal.exists()
+
+
+def test_real_20x_is_not_a_glitch(monkeypatch):
+    _open(entry=1.0)
+
+    async def prices(mints):
+        return None, {"TWO": 20.0}
+    monkeypatch.setattr(risk, "_fetch_prices", prices)
+    asyncio.run(risk.check_all())
+    assert db.open_positions()[0]["peak_price_usd"] == 20.0           # the user's goal: a 20x is tracked

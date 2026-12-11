@@ -74,10 +74,10 @@ async def tokens_value_sol(address: str) -> tuple[float, int]:
 
 # 2026-12-11 00:22: DexScreener and the risk loop priced a fresh copy (TWO) at +902727%, the
 # wallet "was worth" 522 SOL and the goal stop (0.22 SOL) sold everything and paused the bot.
-# A token now counts for at most MAX_VALUE_MULT times the SOL paid for its open position, and a
-# leftover without an open position for at most LEFTOVER_CAP_SOL. A real 20x is still counted
-# as 20x, so a goal is at worst reached a little later; a glitch can no longer trip it.
-MAX_VALUE_MULT = 20.0
+# A token counts for at most MAX_VALUE_MULT (100x; user goal "first coin to go 20x") times the SOL paid for its open position, and a
+# leftover without an open position for at most LEFTOVER_CAP_SOL. A real 20x is fully counted
+# and a glitch (the one seen was 9000x) can no longer trip a goal.
+MAX_VALUE_MULT = 100.0
 LEFTOVER_CAP_SOL = 0.05
 
 
