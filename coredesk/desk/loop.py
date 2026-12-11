@@ -80,6 +80,10 @@ def kill_switch() -> str | None:
 
 
 ERROR_RETRY_SECONDS = 30        # a check failed (429, timeout): that pass was a no, ask again soon
+# Holder reads (getTokenLargestAccounts) that every RPC refused: free RPCs refuse them for
+# Token-2022 coins (Pocket -32010, PublicNode needs a token, mainnet-beta 429s per method).
+# Asking again every 30 s kept mainnet-beta's per-method limit tripped (2026-12-11), so wait longer.
+HOLDER_READ_RETRY_SECONDS = 300
 NO_BUY_RETRY_SECONDS = 90       # passed every safety check, agents said no: votes change fast
 SOFT_RETRY_SECONDS = 300        # liquidity/volume/route just short: numbers can still grow
 HARD_REJECT_SECONDS = 3600      # rarely changes; saves RPC credits for fresh coins
@@ -113,7 +117,7 @@ def recently_exited(mint: str, now: float | None = None) -> bool:
 def cooldown_for(outcome: str, reason: str) -> float:
     """How long a coin is left alone after the guard decided on it."""
     if outcome == "error":
-        return ERROR_RETRY_SECONDS
+        return HOLDER_READ_RETRY_SECONDS if "getTokenLargestAccounts" in (reason or "") else ERROR_RETRY_SECONDS
     if outcome == "pass":
         return NO_BUY_RETRY_SECONDS
     if reason in HARD_RULES:

@@ -93,3 +93,9 @@ def test_rpc_retries_a_rate_limit_sent_as_http_200(monkeypatch):
         return None
     monkeypatch.setattr(rpc.asyncio, "sleep", no_wait)
     assert asyncio.run(rpc._rpc(Client(), "getSlot", [])) == 42 and len(calls) == 2
+
+
+def test_holder_read_refused_everywhere_waits_five_minutes():
+    reason = "RPCError: RPC getTokenLargestAccounts error: {'code': -32010}"
+    assert loop.cooldown_for("error", reason) == 300
+    assert loop.cooldown_for("error", "RPCError: RPC getAccountInfo HTTP 429") == 30
