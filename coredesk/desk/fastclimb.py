@@ -677,24 +677,30 @@ class FastClimbSniperEngine:
             logger.warning("callback %s failed: %s", name, type(exc).__name__)
 
     # ---- websocket streams
-    def _ws_url(self) -> str:
-        url = CONFIG.solana_rpc_url
+    def _ws_url(self, failures: int = 0) -> str:
+        """The stream endpoint: the first RPC's, and after a failed connect or a drop the next
+        reserve RPC's (SOLANA_RPC_URL_2), in turn (2026-12-11: Helius refused the stream with
+        HTTP 429; Alchemy and the public RPC also serve logsSubscribe on wss://)."""
+        urls = [CONFIG.solana_rpc_url, *rpc.reserve_urls()]
+        url = urls[failures % len(urls)]
         return url.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
 
     async def _stream_loop(self) -> None:
-        backoff = 1.0
+        backoff, failures = 1.0, 0
         while True:
             try:
-                async with websockets.connect(self._ws_url(), ping_interval=20, max_size=None) as ws:
+                async with websockets.connect(self._ws_url(failures), ping_interval=20, max_size=None) as ws:
                     await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe",
                                               "params": [{"mentions": [str(PUMP)]}, {"commitment": "processed"}]}))
-                    backoff = 1.0
+                    logger.info("log stream on %s", rpc._host(self._ws_url(failures)))   # host only
+                    backoff, failures = 1.0, 0
                     async for msg in ws:
                         await self._on_message(msg)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 logger.warning("log stream dropped (%s), reconnecting", type(exc).__name__)
+                failures += 1
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 15.0)
 
@@ -948,11 +954,11 @@ class FastClimbSniperEngine:
 
     # ---- redundant price feed: accountSubscribe on each held bonding curve
     async def _account_loop(self) -> None:
-        backoff = 1.0
+        backoff, failures = 1.0, 0
         while True:
             try:
-                async with websockets.connect(self._ws_url(), ping_interval=20, max_size=None) as ws:
-                    backoff, subs, pending, nxt = 1.0, {}, {}, 100
+                async with websockets.connect(self._ws_url(failures), ping_interval=20, max_size=None) as ws:
+                    backoff, failures, subs, pending, nxt = 1.0, 0, {}, {}, 100
                     for p in self.positions.values():
                         self.acct_queue.put_nowait(str(bonding_curve_pda(Pubkey.from_string(p.mint))))
 
@@ -980,6 +986,7 @@ class FastClimbSniperEngine:
                 raise
             except Exception as exc:  # noqa: BLE001
                 logger.warning("account stream dropped (%s), reconnecting", type(exc).__name__)
+                failures += 1
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 15.0)
 

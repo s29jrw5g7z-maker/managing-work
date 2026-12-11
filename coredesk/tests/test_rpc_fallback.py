@@ -249,3 +249,14 @@ def test_sniper_reads_use_the_same_chain(monkeypatch):
         finally:
             await sn.client.aclose()
     assert asyncio.run(go()) == {"value": 1}
+
+
+def test_sniper_stream_falls_back_to_reserve_websocket(monkeypatch):
+    from desk import fastclimb
+    _setup(monkeypatch, second=f"{SECOND},{THIRD}")
+    monkeypatch.setattr(fastclimb, "CONFIG", rpc.CONFIG)
+    ex = fastclimb.FastClimbSniperEngine.__new__(fastclimb.FastClimbSniperEngine)
+    assert ex._ws_url(0).startswith("wss://mainnet.helius-rpc.com")          # the first RPC first
+    assert ex._ws_url(1) == "wss://solana-mainnet.g.alchemy.com/v2/SECRETKEY2"  # Alchemy serves logsSubscribe
+    assert ex._ws_url(2).startswith("wss://solana-mainnet.core.chainstack.com")
+    assert ex._ws_url(3).startswith("wss://mainnet.helius-rpc.com")          # and round again
