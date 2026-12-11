@@ -22,7 +22,7 @@ def test_good_coin_gets_four_yes(good):
     v = votes(good)
     assert {a for a, x in v.items() if x["vote"] == "yes"} == {"FEED", "SURGE", "HOLD", "DEV"}
     assert v["ALPHA"]["vote"] == v["WHALE"]["vote"] == "abstain"
-    assert "niet gekoppeld" in v["ALPHA"]["note"]
+    assert "swapdata fout" in v["ALPHA"]["note"]
 
 
 def test_rank_uses_trending(good):

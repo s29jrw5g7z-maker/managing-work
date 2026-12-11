@@ -1,12 +1,13 @@
-"""WHALE and ALPHA on Helius Parsed Events: parsing, votes, and that no key,
-an error or a strange answer means abstain (never a yes) and never leaks the key."""
+"""WHALE and ALPHA: swaps from GeckoTerminal (since 2026-12-11; the old Helius
+parser is kept and still tested), votes, and that an error means abstain, never a yes."""
 import asyncio
 import dataclasses
 
 import httpx
 import pytest
 
-from desk import agents, helius
+from desk import agents, helius, swaps
+from desk.sources import geckoterminal
 
 MINT = "MINT1"
 W = helius.WSOL
@@ -76,55 +77,52 @@ def test_key_from_helius_rpc_url(monkeypatch):
     assert helius.api_key() is None
 
 
-def test_no_key_abstains_without_network(good, monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("no network without a key")
-    monkeypatch.setattr(httpx.AsyncClient, "post", boom)
-    f, why = asyncio.run(agents.swap_flow(good))
-    assert f is None and "Helius-key" in why
+def gt(wallet, kind, sol, t="2026-12-11T10:00:00Z", mint=MINT, anomalous=False):
+    """One GeckoTerminal trade row."""
+    a = {"tx_from_address": wallet, "kind": kind, "block_timestamp": t, "is_anomalous": anomalous}
+    if kind == "buy":
+        a.update(from_token_address=W, to_token_address=mint, from_token_amount=str(sol), to_token_amount="5")
+    else:
+        a.update(from_token_address=mint, to_token_address=W, from_token_amount="5", to_token_amount=str(sol))
+    return {"type": "trade", "attributes": a}
 
 
-class _Resp:
-    def __init__(self, status, body):
-        self.status_code, self._body = status, body
+def test_gecko_trades_flow():
+    rows = [gt("A", "buy", 2.0, "2026-12-11T10:01:00Z"), gt("A", "buy", 1.0), gt("B", "sell", 1.5),
+            gt("C", "buy", 9.0, anomalous=True), gt("D", "buy", 0.0001), gt("E", "buy", 4.0, mint="OTHER"),
+            {"attributes": {"kind": "buy"}}]
+    f = swaps.flow_from_trades(rows, MINT)
+    assert f.swaps == 3 and f.span_s == 60
+    assert f.buys == {"A": 3.0} and f.sells == {"B": 1.5}
+    assert swaps.flow_from_trades(rows, MINT, limit=1).swaps == 1
 
-    def json(self):
-        if isinstance(self._body, Exception):
-            raise self._body
-        return self._body
 
-
-@pytest.mark.parametrize("resp", [_Resp(429, {}), _Resp(200, ValueError("x")), _Resp(200, {"data": "?"}),
-                                  httpx.ConnectError("boom https://mainnet.helius-rpc.com/?api-key=SECRET")])
-def test_errors_abstain_and_never_leak_key(good, monkeypatch, caplog, resp):
-    monkeypatch.setenv("HELIUS_API_KEY", "SECRET")
-    seen = {}
-
-    async def post(self, url, params=None, json=None, timeout=None):
-        seen.update(url=url, params=params, body=json)
-        if isinstance(resp, Exception):
-            raise resp
-        return resp
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    c = dataclasses.replace(good, pool_address="POOLX")
-    v = {x["agent"]: x for x in asyncio.run(agents.run_all(c, {}))}
+def test_gecko_failure_abstains(good, monkeypatch):
+    async def busy(pool):
+        raise geckoterminal.Backoff("paused")
+    monkeypatch.setattr(geckoterminal, "trades", busy)
+    v = {x["agent"]: x for x in asyncio.run(agents.run_all(dataclasses.replace(good, pool_address="P"), {}))}
     assert v["ALPHA"]["vote"] == v["WHALE"]["vote"] == "abstain"
-    assert v["ALPHA"]["note"].startswith("Helius fout") and "SECRET" not in v["ALPHA"]["note"]
-    assert seen["body"]["address"] == "POOLX" and seen["params"] == {"api-key": "SECRET"}
-    assert "SECRET" not in caplog.text
-    with pytest.raises(helius.HeliusError) as e:
-        asyncio.run(helius.pool_history("POOLX"))
-    assert "SECRET" not in str(e.value) and "helius-rpc" not in str(e.value)
+    assert v["ALPHA"]["note"] == "swapdata fout (429, even pauze)"
+
+
+def test_no_helius_needed(good, monkeypatch):
+    monkeypatch.delenv("HELIUS_API_KEY", raising=False)
+
+    def boom(*a, **k):
+        raise AssertionError("Helius is no longer asked")
+    monkeypatch.setattr(httpx.AsyncClient, "post", boom)
+    f, why = asyncio.run(agents.swap_flow(dataclasses.replace(good, pool_address="P")))
+    assert f is None and why.startswith("swapdata fout")
 
 
 def test_run_all_uses_one_call_for_both(good, monkeypatch):
-    monkeypatch.setenv("HELIUS_API_KEY", "k")
     calls = []
 
-    async def hist(pool, limit=100):
+    async def trades(pool):
         calls.append(pool)
-        return [swap(f"w{i}", "buy", 0.5) for i in range(40)] + [swap("B1", "buy", 6), swap("B2", "buy", 7)]
-    monkeypatch.setattr(helius, "pool_history", hist)
+        return [gt(f"w{i}", "buy", 0.5) for i in range(40)] + [gt("B1", "buy", 6), gt("B2", "buy", 7)]
+    monkeypatch.setattr(geckoterminal, "trades", trades)
     v = {x["agent"]: x for x in asyncio.run(agents.run_all(dataclasses.replace(good, pool_address="P"), {}))}
     assert calls == ["P"]
     assert v["ALPHA"]["vote"] == "yes" and v["WHALE"]["vote"] == "yes"

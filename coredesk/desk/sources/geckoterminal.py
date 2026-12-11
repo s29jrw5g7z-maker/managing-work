@@ -80,3 +80,14 @@ async def ohlcv(pool_address: str, timeframe: str = "minute", aggregate: int = 5
         params["token"] = token
     data = await _get(f"/networks/solana/pools/{pool_address}/ohlcv/{timeframe}", params=params)
     return data.get("data", {})
+
+
+async def trades(pool_address: str) -> list[dict]:
+    """The pool's latest trades (up to 300 in the last 24 h, newest first), each with
+    kind buy/sell, the signer (tx_from_address) and both token amounts. Keyless and
+    free: it replaces Helius Parsed Events for WHALE and ALPHA (2026-12-11)."""
+    data = await _get(f"/networks/solana/pools/{pool_address}/trades")
+    rows = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("geckoterminal trades: onverwacht antwoord")
+    return rows
