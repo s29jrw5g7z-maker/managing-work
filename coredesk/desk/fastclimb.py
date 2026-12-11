@@ -731,6 +731,7 @@ class FastClimbSniperEngine:
     async def _stream_loop(self) -> None:
         backoff, failures = 1.0, 0
         while True:
+            delivered = False
             try:
                 url = self._ws_url(failures)
                 async with websockets.connect(url, ping_interval=20, max_size=None) as ws:
@@ -741,11 +742,11 @@ class FastClimbSniperEngine:
                     while True:
                         # pump.fun logs arrive every second; silence means a stalled stream
                         # (2026-12-11: PublicNode accepted the subscription, then sent nothing).
-                        # The rotation only resets once real logs arrive, so a silent RPC is
-                        # passed over instead of being picked again after every reconnect.
+                        # A silent RPC is passed over; one that delivered real logs and then
+                        # dropped (mainnet-beta closes every ~30 s) is reconnected to first.
                         msg = await asyncio.wait_for(ws.recv(), STREAM_IDLE_SECONDS)
-                        if failures and "logsNotification" in (msg if isinstance(msg, str) else msg.decode("utf-8", "replace"))[:200]:
-                            failures = 0
+                        if not delivered and "logsNotification" in (msg if isinstance(msg, str) else msg.decode("utf-8", "replace"))[:200]:
+                            delivered = True
                         await self._on_message(msg)
             except asyncio.CancelledError:
                 raise
@@ -754,7 +755,8 @@ class FastClimbSniperEngine:
                 failures += 1
             except Exception as exc:  # noqa: BLE001
                 logger.warning("log stream dropped (%s), reconnecting", type(exc).__name__)
-                failures += 1
+                if not delivered:
+                    failures += 1
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 15.0)
 

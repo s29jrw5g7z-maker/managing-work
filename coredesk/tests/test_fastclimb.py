@@ -382,3 +382,56 @@ def test_a_stream_that_subscribes_but_stays_silent_is_passed_over(monkeypatch):
     except asyncio.CancelledError:
         pass
     assert hosts[1:] == ["wss://silent.example", "wss://live.example"]
+
+
+def test_a_stream_that_delivered_and_dropped_is_reconnected_first(monkeypatch):
+    """2026-12-11 14:50: mainnet-beta streamed, closed after ~30 s, and the bot then went back
+    through the silent PublicNode (60 s lost) instead of reconnecting to mainnet-beta."""
+    import asyncio
+
+    hosts, got = [], []
+    note = '{"jsonrpc":"2.0","method":"logsNotification","params":{}}'
+
+    class Closed(Exception):
+        pass
+
+    class FakeWS:
+        def __init__(self, url):
+            self.url, self.n = url, 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def send(self, _):
+            pass
+
+        async def recv(self):
+            self.n += 1
+            if "live" not in self.url:
+                await asyncio.sleep(3600)
+            if self.n > 1:
+                raise Closed()
+            return note
+
+    def fake_connect(url, **_):
+        hosts.append(url)
+        return FakeWS(url)
+
+    async def on_message(msg):
+        got.append(msg)
+        if len(got) >= 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(fc, "STREAM_IDLE_SECONDS", 0.05)
+    monkeypatch.setattr(fc.websockets, "connect", fake_connect)
+    monkeypatch.setattr(fc.rpc, "reserve_urls", lambda: ["https://live.example", "https://silent.example"])
+    eng = fc.FastClimbSniperEngine()
+    monkeypatch.setattr(eng, "_on_message", on_message)
+    try:
+        asyncio.run(eng._stream_loop())
+    except asyncio.CancelledError:
+        pass
+    assert hosts[1:] == ["wss://live.example", "wss://live.example"]
