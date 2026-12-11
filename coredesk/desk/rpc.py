@@ -174,12 +174,18 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
     """Asks the first RPC; a read it cannot answer (rate limit, 5xx, dead key, dropped
     connection) goes to the reserve RPCs (SOLANA_RPC_URL_2, comma-separated) in order.
     An RPC in its 429 pause is skipped; if all are paused the first is asked anyway.
-    Writes only ever go to the first: a timeout does not mean a transaction did not land.
-    A real JSON-RPC answer (also an error) is final: no second opinion, fail closed."""
-    chain = [CONFIG.solana_rpc_url] + ([] if method in WRITES else reserve_urls())
+    Writes always go to the first first; only when it refuses them outright (429/5xx answer, so
+    the transaction was not taken) do they go to a reserve (2026-12-11: Helius answered 429 to
+    every sendTransaction). A dropped connection on a write is never retried elsewhere: it may
+    have landed. A real JSON-RPC answer (also an error) is final: no second opinion, fail closed."""
+    write = method in WRITES
+    chain = [CONFIG.solana_rpc_url] + reserve_urls()
     now = time.monotonic()
-    served = [u for u in chain if _DECLINED.get((u, method), 0.0) <= now] or chain[:1]
-    usable = [u for u in served if _stat(u)["until"] <= now] or served[:1]
+    if write:
+        usable = chain
+    else:
+        served = [u for u in chain if _DECLINED.get((u, method), 0.0) <= now] or chain[:1]
+        usable = [u for u in served if _stat(u)["until"] <= now] or served[:1]
     resp = last = None
     for i, url in enumerate(usable):
         st = _stat(url)
@@ -188,10 +194,10 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: list) -> Any:
             got = await _ask(client, method, params, url)
         except RPCError:
             st["err"] += 1
-            if len(usable) == 1:
+            if len(usable) == 1 or write:
                 raise
             continue
-        if len(usable) > 1 and _declined(got):
+        if not write and len(usable) > 1 and _declined(got):
             _DECLINED[(url, method)] = time.monotonic() + DECLINE_SECONDS   # method only; no pause
             last = got
             continue

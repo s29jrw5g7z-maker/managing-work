@@ -86,16 +86,34 @@ def test_both_down_fails_closed_without_urls(monkeypatch):
         raise AssertionError("expected RPCError")
 
 
-def test_write_never_goes_to_second(monkeypatch):
+def test_write_goes_to_second_only_when_the_first_refuses_it(monkeypatch):
+    """2026-12-11: Helius answered 429 to every sendTransaction (rent reclaim failed)."""
     _setup(monkeypatch)
     hosts = []
 
     def handler(request):
         hosts.append(request.url.host)
-        return httpx.Response(429)
+        if "helius" in request.url.host:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"result": "SIG"})
+
+    assert _run(handler, method="sendTransaction") == "SIG"
+    assert hosts[0] == "mainnet.helius-rpc.com" and hosts[-1] == "solana-mainnet.g.alchemy.com"
+
+
+def test_write_with_a_dropped_connection_is_never_resent_elsewhere(monkeypatch):
+    _setup(monkeypatch)
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        if "helius" in request.url.host:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"result": "SIG"})
 
     try:
         _run(handler, method="sendTransaction")
+        raise AssertionError("must raise")
     except rpc.RPCError:
         pass
     assert hosts and all("helius" in h for h in hosts)
