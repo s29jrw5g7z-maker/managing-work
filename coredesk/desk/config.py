@@ -209,6 +209,11 @@ class Config:
     # waits FC_LOSS_PAUSE_SECONDS from the last loss (0 = off).
     fc_loss_streak: int = field(default_factory=lambda: _int("FC_LOSS_STREAK", 3))
     fc_loss_pause_seconds: float = field(default_factory=lambda: _float("FC_LOSS_PAUSE_SECONDS", 3600.0))
+    # profit lock (user 2026-12-11: "Dat zijn dan dus momenten om uit te stappen"): once the sniper's
+    # result today reached FC_PROFIT_LOCK_SOL and has given back FC_PROFIT_GIVEBACK_PCT of that peak,
+    # it stops until midnight (Amsterdam). 0 switches it off.
+    fc_profit_lock_sol: float = field(default_factory=lambda: _float("FC_PROFIT_LOCK_SOL", 0.05))
+    fc_profit_giveback_pct: float = field(default_factory=lambda: _float("FC_PROFIT_GIVEBACK_PCT", 50.0))
     fc_min_sol: float = field(default_factory=lambda: _float("FC_MIN_SOL", 2.5))
     fc_max_sol: float = field(default_factory=lambda: _float("FC_MAX_SOL", 12.0))
     fc_min_ratio: float = field(default_factory=lambda: _float("FC_MIN_RATIO", 3.5))

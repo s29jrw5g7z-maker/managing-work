@@ -192,6 +192,44 @@ def loss_streak_pause(now: float | None = None) -> str | None:
     return f"{n} verliezers op rij: sniper wacht tot {hhmm}"
 
 
+def _amsterdam_midnight(now: float) -> tuple[float, float]:
+    """Start of today and of tomorrow, Amsterdam time (UTC when the image has no tz data)."""
+    from datetime import datetime, timedelta
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Europe/Amsterdam")
+    except Exception:  # noqa: BLE001
+        from datetime import timezone
+        tz = timezone.utc
+    start = datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.timestamp(), (start + timedelta(days=1)).timestamp()
+
+
+def profit_lock(now: float | None = None) -> str | None:
+    """The sniper keeps today's profit: once its running result since midnight (Amsterdam)
+    reached FC_PROFIT_LOCK_SOL and then fell back by FC_PROFIT_GIVEBACK_PCT of that peak,
+    it stops buying until midnight. Read from the exits table, so a restart does not reset it."""
+    floor_sol, giveback = CONFIG.fc_profit_lock_sol, CONFIG.fc_profit_giveback_pct
+    if floor_sol <= 0 or giveback <= 0:
+        return None
+    now = time.time() if now is None else now
+    start, _ = _amsterdam_midnight(now)
+    with db.connect() as conn:
+        rows = conn.execute("SELECT net_pnl_sol, gross_pnl_sol FROM exits WHERE ts >= ? AND ts <= ? AND "
+                            "(source='sniper' OR (source IS NULL AND mode='pump')) ORDER BY ts",
+                            (start, now)).fetchall()
+    run = peak = 0.0
+    locked = False
+    for net, gross in rows:
+        run += net if net is not None else (gross or 0.0)
+        peak = max(peak, run)
+        if peak >= floor_sol and run <= peak * (1 - giveback / 100.0):
+            locked = True
+    if not locked:
+        return None
+    return f"winst vastgezet (top +{peak:.3f} SOL vandaag, nu {run:+.3f}): sniper stopt tot middernacht"
+
+
 def curve_state(raw: bytes) -> tuple[Pubkey, bool]:
     """BondingCurve account -> (creator, is_mayhem_mode). The program derives the creator vault
     from this creator, which can differ from the CreateEvent's creator (2026-12-09: a buy with the
@@ -749,6 +787,9 @@ class FastClimbSniperEngine:
         streak = loss_streak_pause()
         if streak:
             return streak
+        locked = profit_lock()
+        if locked:
+            return locked
         if len(self.positions) >= CONFIG.fc_max_positions:
             return f"max {CONFIG.fc_max_positions} sniper-posities"
         if ln.mint in self.positions:

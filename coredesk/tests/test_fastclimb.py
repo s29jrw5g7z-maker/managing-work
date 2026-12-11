@@ -240,3 +240,50 @@ def test_three_losing_snipes_in_a_row_pause_the_sniper_for_an_hour():
     assert fastclimb.loss_streak_pause(now) is None                 # a win breaks the streak
     db.log_exit("B", "B", "stop_loss", 1.0, -6.0, source="bot")     # the desk's trades do not count
     assert fastclimb.loss_streak_pause(now) is None
+
+
+def test_profit_lock_keeps_todays_sniper_profit():
+    """2026-12-11: +0.081 on E7em, then three losers gave most of it back. With the lock
+    the sniper stops once half of the day's peak is gone, and starts again after midnight."""
+    import time as _t
+    from desk import db, fastclimb
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM exits")
+    start, tomorrow = fastclimb._amsterdam_midnight(_t.time())
+    seq = [("2cbU", 16.0, 0.023), ("Aaog", -24.0, -0.034), ("E7em", 58.0, 0.081), ("41pG", -25.0, -0.036)]
+    for i, (sym, pct, sol) in enumerate(seq):
+        db.log_exit(sym, sym, "x", 1.0, pct, mode="pump", size_sol=0.14, net_pnl_sol=sol, source="sniper")
+        with db.connect() as conn:
+            conn.execute("UPDATE exits SET ts=? WHERE mint=?", (start + 60 * (i + 1), sym))
+    now = start + 600
+    assert fastclimb.profit_lock(start + 60 * 3 + 1) is None        # right after the +0.081 win: keep sniping
+    msg = fastclimb.profit_lock(now)                                # peak +0.070, now +0.034: half given back
+    assert msg and "winst vastgezet" in msg
+    assert fastclimb.profit_lock(tomorrow + 60) is None             # a new day starts fresh
+    db.log_exit("B", "B", "stop_loss", 1.0, -50.0, net_pnl_sol=-0.5, source="bot")   # desk trades do not count
+    assert fastclimb.profit_lock(start + 60 * 3 + 1) is None
+
+
+def test_profit_lock_needs_a_real_peak_and_can_be_switched_off(monkeypatch):
+    import time as _t
+    from desk import db, fastclimb
+    from desk.config import CONFIG
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM exits")
+    start, _ = fastclimb._amsterdam_midnight(_t.time())
+    for i, sol in enumerate((0.02, -0.015)):                       # small win, then a loss: below the 0.05 floor
+        db.log_exit(f"S{i}", "S", "x", 1.0, 0.0, mode="pump", net_pnl_sol=sol, source="sniper")
+        with db.connect() as conn:
+            conn.execute("UPDATE exits SET ts=? WHERE mint=?", (start + 60 * (i + 1), f"S{i}"))
+    assert fastclimb.profit_lock(start + 600) is None
+    db.log_exit("W", "W", "x", 1.0, 0.0, mode="pump", net_pnl_sol=0.1, source="sniper")
+    db.log_exit("L", "L", "x", 1.0, 0.0, mode="pump", net_pnl_sol=-0.08, source="sniper")
+    with db.connect() as conn:
+        conn.execute("UPDATE exits SET ts=? WHERE mint='W'", (start + 300,))
+        conn.execute("UPDATE exits SET ts=? WHERE mint='L'", (start + 400,))
+    assert fastclimb.profit_lock(start + 600)
+    import dataclasses
+    monkeypatch.setattr(fastclimb, "CONFIG", dataclasses.replace(CONFIG, fc_profit_lock_sol=0.0))
+    assert fastclimb.profit_lock(start + 600) is None
