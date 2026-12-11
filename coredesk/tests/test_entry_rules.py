@@ -118,6 +118,8 @@ def test_wallet_value_counts_tokens_like_phantom(monkeypatch):
     monkeypatch.setattr(rpc, "get_token_accounts", accounts)
     monkeypatch.setattr(dexscreener, "get_pairs_for_mints", pairs)
     monkeypatch.setattr(solprice, "usd", lambda now=None: 140.0)
+    from desk import db
+    db.open_position("LIVE", "LIVE", 0.014, 0.1, mode="live")     # an open position counts up to 20x its cost
     value, n = asyncio.run(walletbal.tokens_value_sol("ADDR"))
     assert n == 2 and abs(value - 0.1) < 1e-9   # 1000 x $0.014 = $14 = 0.1 SOL; the rugged one counts 0
 

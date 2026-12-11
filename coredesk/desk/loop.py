@@ -38,6 +38,22 @@ def clear_old_pause() -> bool:
     return True
 
 
+def reset_old_goal_flags() -> int:
+    """Removes the goal-stop and wallet-goal flags written before RESET_GOAL_FLAGS_BEFORE, so a
+    goal that tripped on a bad price is armed again. A newer flag (a real goal) stays."""
+    if CONFIG.reset_goal_flags_before <= 0:
+        return 0
+    n = 0
+    for path in (CONFIG.goal_stop_flag_path, CONFIG.wallet_goal_flag_path):
+        flag = Path(path)
+        if flag.exists() and flag.stat().st_mtime < CONFIG.reset_goal_flags_before:
+            flag.unlink()
+            n += 1
+    if n:
+        db.log_event("info", "Doel opnieuw actief: de vorige doelstop kwam door een foute prijs")
+    return n
+
+
 def paused() -> bool:
     return Path(CONFIG.pause_flag_path).exists()
 
@@ -308,6 +324,8 @@ async def run_forever() -> None:
     db.log_event("info", f"Desk gestart ({mode}), 8 agents actief")
     if clear_old_pause():
         logger.info("old pause flag removed (CLEAR_PAUSE_BEFORE)")
+    if reset_old_goal_flags():
+        logger.info("old goal flags removed (RESET_GOAL_FLAGS_BEFORE)")
     logger.info("core desk started, live_trading=%s", CONFIG.live_trading)
     queue: asyncio.Queue = asyncio.Queue()
     from . import fastclimb

@@ -260,6 +260,9 @@ class Config:
     # Unix time: a pause flag older than this is removed at startup (a restart
     # chosen by the user to trade again after an automatic stop). 0 = never.
     clear_pause_before: float = field(default_factory=lambda: _float("CLEAR_PAUSE_BEFORE", 0.0))
+    # Goal flags (GOAL_STOP_SOL, WALLET_GOAL_USD) written before this Unix time are removed at
+    # startup, so a goal that tripped by mistake is armed again (2026-12-11 price glitch).
+    reset_goal_flags_before: float = field(default_factory=lambda: _float("RESET_GOAL_FLAGS_BEFORE", 0.0))
 
     # --- Push notifications to the phone via the ntfy app (optional) ---
     ntfy_topic: str | None = field(default_factory=lambda: os.getenv("NTFY_TOPIC") or None)

@@ -64,12 +64,27 @@ async def tokens_value_sol(address: str) -> tuple[float, int]:
     if not sol_usd:
         raise RuntimeError("no SOL price")
     pairs = await dexscreener.get_pairs_for_mints(sorted({a["mint"] for a in held}), max_age=30.0)
-    usd = 0.0
+    value: dict[str, float] = {}
     for a in held:
         best = dexscreener.best_pair_for_mint(pairs, a["mint"])
         price = float(best["priceUsd"]) if best and best.get("priceUsd") else 0.0
-        usd += a["ui"] * price
-    return usd / sol_usd, len(held)
+        value[a["mint"]] = value.get(a["mint"], 0.0) + a["ui"] * price / sol_usd
+    return sum(min(v, value_cap_sol(m)) for m, v in value.items()), len(held)
+
+
+# 2026-12-11 00:22: DexScreener and the risk loop priced a fresh copy (TWO) at +902727%, the
+# wallet "was worth" 522 SOL and the goal stop (0.22 SOL) sold everything and paused the bot.
+# A token now counts for at most MAX_VALUE_MULT times the SOL paid for its open position, and a
+# leftover without an open position for at most LEFTOVER_CAP_SOL. A real 20x is still counted
+# as 20x, so a goal is at worst reached a little later; a glitch can no longer trip it.
+MAX_VALUE_MULT = 20.0
+LEFTOVER_CAP_SOL = 0.05
+
+
+def value_cap_sol(mint: str) -> float:
+    from . import db
+    paid = sum(float(p["size_sol"] or 0) for p in db.open_positions() if p["mint"] == mint)
+    return paid * MAX_VALUE_MULT if paid > 0 else LEFTOVER_CAP_SOL
 
 
 def open_value_sol() -> float:
@@ -79,7 +94,7 @@ def open_value_sol() -> float:
     for p in db.open_positions():
         entry, last = p["entry_price_usd"], p["last_price_usd"]
         if entry and last:
-            total += float(p["size_sol"] or 0) * last / entry
+            total += float(p["size_sol"] or 0) * min(last / entry, MAX_VALUE_MULT)
     return total
 
 

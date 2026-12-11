@@ -235,6 +235,7 @@ PRICE_TS: dict[str, float] = {}
 LAST_CHECK: dict = {"ts": None}
 
 _amounts: dict[str, int] = {}   # mint -> token amount held (fixed while the position is open)
+MAX_PRICE_MULT = 20.0          # a price above 20x the entry is treated as a glitch (see check_all)
 QUOTE_BELOW_PCT = 3.0           # quote positions the screen shows under +3%: a lagging feed hides a drop
 
 
@@ -283,6 +284,12 @@ async def check_all() -> list[dict]:
         price = exit_price(dexscreener.best_pair_for_mint(pairs or [], pos["mint"]), (jup or {}).get(pos["mint"]))
         if price is None:
             logger.warning("risk: no price for %s this cycle", pos["mint"])
+            continue
+        if pos["entry_price_usd"] and price > pos["entry_price_usd"] * MAX_PRICE_MULT:
+            # 2026-12-11: a +902727% glitch would set an impossible peak, and the trail would
+            # then sell on the next real price. Such a price is skipped, never acted on.
+            logger.warning("risk: impossible price for %s (%+.0f%%), skipped this cycle", pos["mint"],
+                           (price / pos["entry_price_usd"] - 1) * 100)
             continue
         priced.append((pos, price))
         PRICE_TS[pos["mint"]] = time.time()
