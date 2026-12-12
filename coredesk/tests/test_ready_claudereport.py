@@ -111,3 +111,48 @@ def test_main_rpc_that_answers_429_is_not_ok(monkeypatch):
     rpc_check = next(c for c in r["checks"] if c["name"].startswith("Eigen RPC"))
     assert not rpc_check["ok"] and "SOLANA_RPC_URL" in rpc_check["detail"] and r["verdict"] == "nee"
     assert _r(monkeypatch, main_rpc={"state": "vers"})["verdict"] == "klaar"
+
+
+# ---- report fetched from GitHub (2026-12-12, scheduled Claude task every 4 hours)
+def test_accept_remote():
+    now = 1_000_000.0
+    ok = {"at": now - 60, "title": "Review", "text": "rapport", "verdict": "ok"}
+    assert claudereport.accept_remote(ok, None, now=now)["text"] == "rapport"
+    assert claudereport.accept_remote(ok, {"at": now - 60}, now=now) is None        # not newer
+    assert claudereport.accept_remote(ok, {"at": now - 120}, now=now) is not None
+    for bad in (None, [], {"at": "1", "text": "x"}, {"at": True, "text": "x"}, {"at": now, "text": " "},
+                {"at": now + 7200, "text": "x"}, {"at": now - 40 * 86400, "text": "x"}, {"at": now}):
+        assert claudereport.accept_remote(bad, None, now=now) is None
+
+
+def _mock(monkeypatch, status, body):
+    import httpx
+    from desk.infra import http
+    real = httpx.AsyncClient
+
+    def handler(request):
+        return httpx.Response(status, content=body)
+
+    monkeypatch.setattr(http, "_factory", lambda **k: real(transport=httpx.MockTransport(handler)))
+
+
+def test_fetch_once_saves_new_report(monkeypatch, tmp_path):
+    import asyncio
+    import time as _t
+    monkeypatch.setattr(claudereport, "PATH", tmp_path / "rep.json")
+    body = json.dumps({"at": _t.time() - 10, "title": "Review 4 uur", "text": "8 agents", "verdict": "ok"}).encode()
+    _mock(monkeypatch, 200, body)
+    rep = asyncio.run(claudereport.fetch_once("https://example.test/latest.json"))
+    assert rep and claudereport.load()["title"] == "Review 4 uur"
+    assert asyncio.run(claudereport.fetch_once("https://example.test/latest.json")) is None  # same one again
+
+
+def test_fetch_once_keeps_old_report_on_errors(monkeypatch, tmp_path):
+    import asyncio
+    monkeypatch.setattr(claudereport, "PATH", tmp_path / "rep.json")
+    claudereport.save("oud", "blijft", now=5.0)
+    for status, body in ((404, b"nope"), (200, b"{nope"), (200, b"x" * (70 * 1024))):
+        _mock(monkeypatch, status, body)
+        assert asyncio.run(claudereport.fetch_once("https://example.test/latest.json")) is None
+    assert claudereport.load()["text"] == "blijft"
+    assert asyncio.run(claudereport.fetch_once("")) is None

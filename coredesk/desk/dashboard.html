@@ -650,7 +650,7 @@ function renderStatus(st){
   if(cr&&cr.text){ cb.hidden=false; $("cr-title").textContent=cr.title||"";
     $("cr-at").textContent=new Date(cr.at*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
     $("cr-text").textContent=cr.text;
-    const hrs=(Date.now()/1000-cr.at)/3600, d=$("cr-d"), old=hrs>3;
+    const hrs=(Date.now()/1000-cr.at)/3600, d=$("cr-d"), old=hrs>5;
     $("cr-old").textContent=old?"· oud ("+Math.round(hrs)+" uur), tik om te lezen":"";
     if(d.dataset.at!==String(cr.at)){ d.dataset.at=String(cr.at); d.open=!old; } } else cb.hidden=true;
   $("stx-free").textContent=fmtSol(s.free_sol);

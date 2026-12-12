@@ -47,3 +47,65 @@ def load() -> dict | None:
         return json.loads(PATH.read_text())
     except (OSError, ValueError):
         return None
+
+
+# --------------------------------------------------- report from GitHub (2026-12-12)
+# User chose a scheduled Claude task every 4 hours ("Geplande taak hier", "Elke 4 uur").
+# That task has no dashboard login and no report token: it commits the report to
+# the branch claude/coredesk-reports (Railway does not deploy from it) and this loop
+# fetches it. Reading needs no secret; only someone with push access can write it.
+# Set CLAUDE_REPORT_URL="" to switch the fetch off.
+REMOTE_URL = os.getenv(
+    "CLAUDE_REPORT_URL",
+    "https://raw.githubusercontent.com/s29jrw5g7z-maker/managing-work/"
+    "claude/coredesk-reports/coredesk/reports/latest.json")
+POLL_SECONDS = 600
+MAX_BYTES = 64 * 1024
+
+
+def accept_remote(data, current: dict | None, now: float | None = None) -> dict | None:
+    """The fetched report when it is valid and newer than the one shown, else None."""
+    now = time.time() if now is None else now
+    if not isinstance(data, dict):
+        return None
+    at, text = data.get("at"), data.get("text")
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not isinstance(text, str) or not text.strip():
+        return None
+    if at > now + 3600 or at < now - 30 * 86400:
+        return None
+    if current and isinstance(current.get("at"), (int, float)) and at <= current["at"]:
+        return None
+    return {"at": float(at), "title": str(data.get("title") or "Claude-agents"),
+            "verdict": str(data.get("verdict") or ""), "text": text}
+
+
+async def fetch_once(url: str | None = None) -> dict | None:
+    """One fetch; saves and returns the report when it is new. Never raises."""
+    from .infra import http
+
+    url = REMOTE_URL if url is None else url
+    if not url:
+        return None
+    try:
+        async with http.session() as c:
+            r = await c.get(url, headers={"Cache-Control": "no-cache"})
+        if r.status_code != 200 or len(r.content) > MAX_BYTES:
+            return None
+        rep = accept_remote(r.json(), load())
+    except Exception:  # noqa: BLE001  network or JSON trouble: keep the report we have
+        return None
+    if rep is None:
+        return None
+    return save(rep["title"], rep["text"], rep["verdict"], now=rep["at"])
+
+
+async def remote_loop() -> None:
+    import asyncio
+
+    from . import db
+
+    while REMOTE_URL:
+        rep = await fetch_once()
+        if rep:
+            db.log_event("info", f"Nieuw rapport van de Claude-agents: {rep['title']}")
+        await asyncio.sleep(POLL_SECONDS)

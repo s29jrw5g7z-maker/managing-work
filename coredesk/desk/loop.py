@@ -8,7 +8,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import agents, alerts, copywallets, copywatch, core, db, executor, guard, reclaim, risk, scout, shadow, solprice, wallethist, walletbal
+from . import agents, alerts, claudereport, copywallets, copywatch, core, db, executor, guard, reclaim, risk, scout, shadow, solprice, wallethist, walletbal
 from .candidate import Candidate
 from .config import CONFIG
 
@@ -335,4 +335,4 @@ async def run_forever() -> None:
     from . import fastclimb
     await asyncio.gather(scout_loop(queue), risk_loop(), migration_loop(queue), walletbal.wallet_loop(), wallethist.hist_loop(),
                          reclaim.reclaim_loop(), copywatch.watch_loop(), solprice.price_loop(), heartbeat_loop(), shadow.shadow_loop(),
-                         fastclimb.fastclimb_loop(kill_switch, _buy_lock))
+                         fastclimb.fastclimb_loop(kill_switch, _buy_lock), claudereport.remote_loop())
