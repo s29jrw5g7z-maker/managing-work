@@ -5,6 +5,7 @@ break in quiet ways."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 import base64
@@ -14,6 +15,8 @@ import httpx
 
 from .config import CONFIG
 from .infra import http
+
+logger = logging.getLogger(__name__)
 
 # Addresses to exclude from holder-concentration math: AMM vaults, bonding
 # curve program accounts, and the SPL burn address. Extend as needed.
@@ -271,12 +274,40 @@ async def get_largest_holders(mint: str, exclude_owners: set[str] | None = None)
     return holders
 
 
+TOKEN_PROGRAMS = ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+
+
+def associated_token_addresses(owner: str, mint: str) -> list[str]:
+    """The owner's associated token account for `mint`, under both token programs."""
+    from solders.pubkey import Pubkey
+    o, m, ata = Pubkey.from_string(owner), Pubkey.from_string(mint), Pubkey.from_string(ATA_PROGRAM)
+    return [str(Pubkey.find_program_address([bytes(o), bytes(Pubkey.from_string(p)), bytes(m)], ata)[0])
+            for p in TOKEN_PROGRAMS]
+
+
 async def get_token_balance_raw(owner: str, mint: str) -> int:
     """Total raw (base-unit) balance of `mint` held by `owner` across all of
-    its token accounts. Raises on RPC failure."""
+    its token accounts. Raises on RPC failure.
+
+    Free RPCs refuse getTokenAccountsByOwner for Token-2022 (2026-12-11: PublicNode "request
+    blocked", Pocket -32010). Then the owner's associated token accounts are read directly
+    (getMultipleAccounts needs no index). Swaps and pump buys use those accounts; a token
+    account outside them is missed only in that fallback."""
     async with http.session() as client:
-        result = await _rpc(client, "getTokenAccountsByOwner",
-                            [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
+        try:
+            result = await _rpc(client, "getTokenAccountsByOwner",
+                                [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
+        except RPCError as exc:
+            logger.info("token balance: getTokenAccountsByOwner refused (%s), reading the ATAs", safe_reason(exc))
+            infos = await _rpc(client, "getMultipleAccounts",
+                               [associated_token_addresses(owner, mint), {"encoding": "jsonParsed"}])
+            total = 0
+            for info in infos.get("value") or []:
+                parsed = ((info or {}).get("data") or {}).get("parsed") or {}
+                if (parsed.get("info") or {}).get("mint") == mint:
+                    total += int(parsed["info"]["tokenAmount"]["amount"])
+            return total
     total = 0
     for acc in result.get("value", []):
         total += int(acc["account"]["data"]["parsed"]["info"]["tokenAmount"]["amount"])
@@ -443,7 +474,6 @@ async def simulate_transaction(signed_tx_b64: str) -> dict:
     return result.get("value", {})
 
 
-TOKEN_PROGRAMS = ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
 
 
 async def get_token_accounts(owner: str) -> list[dict]:
