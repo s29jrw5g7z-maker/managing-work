@@ -36,6 +36,8 @@ class Config:
 
     # --- Keys / endpoints ---
     anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY"))
+    claude_model: str = field(default_factory=lambda: os.getenv("GROKBOT_CLAUDE_MODEL", "claude-opus-5-5"))
+    claude_effort: str = field(default_factory=lambda: os.getenv("GROKBOT_CLAUDE_EFFORT", "medium"))
     solana_private_key: str | None = field(default_factory=lambda: os.getenv("SOLANA_PRIVATE_KEY"))
     solana_rpc_url: str = field(
         default_factory=lambda: os.getenv("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com")
@@ -79,12 +81,25 @@ class Config:
     trailing_stop_pct: float = field(default_factory=lambda: _float("TRAILING_STOP_PCT", 6.0))
     slippage_bps: int = field(default_factory=lambda: _int("SLIPPAGE_BPS", 300))
 
+    # --- Paper-mode cost model (estimates; paper fills are otherwise free) ---
+    # Rent for the token account a buy creates. The bot does not close token
+    # accounts after selling, so this is counted as lost.
+    token_account_rent_sol: float = field(
+        default_factory=lambda: _float("PAPER_TOKEN_ACCOUNT_RENT_SOL", 0.00203928))
+    # Network + priority fee per transaction (one for the buy, one for the sell).
+    paper_tx_fee_sol: float = field(default_factory=lambda: _float("PAPER_TX_FEE_SOL", 0.0001))
+    # Pool fee + spread + slippage per side, as % of the amount traded.
+    paper_slippage_pct: float = field(default_factory=lambda: _float("PAPER_SLIPPAGE_PCT", 1.0))
+
     # --- Kill switches ---
     max_open_positions: int = field(default_factory=lambda: _int("MAX_OPEN_POSITIONS", 5))
     max_trades_per_hour: int = field(default_factory=lambda: _int("MAX_TRADES_PER_HOUR", 6))
     daily_loss_limit_pct: float = field(default_factory=lambda: _float("DAILY_LOSS_LIMIT_PCT", 20.0))
 
     # --- Loop timing ---
+    # A token the filter already looked at is skipped for this long, so the
+    # same coins do not burn RPC requests every scout pass.
+    reject_cooldown_seconds: int = field(default_factory=lambda: _int("REJECT_COOLDOWN_SECONDS", 15 * 60))
     scout_poll_seconds: int = field(default_factory=lambda: _int("SCOUT_POLL_SECONDS", 20))
     risk_poll_seconds: int = field(default_factory=lambda: _int("RISK_POLL_SECONDS", 15))
     geckoterminal_min_interval_seconds: float = field(

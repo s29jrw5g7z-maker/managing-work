@@ -1,0 +1,28 @@
+# Wallets the COPY agent follows: one Solana address per line.
+# COPY votes yes only when one of these wallets BOUGHT the coin itself (paid
+# SOL). Coins that were only sent to it (airdrops) are ignored: scammers drop
+# coins into well-known wallets to fake interest. All of them are checked per coin (at most 30; edit the list in the dashboard).
+#
+# Source: kolscan.io leaderboard and madeonsol.com, 8 Dec 2026 (snapshots, not
+# verified by the bot). On-chain check of 8 Dec 2026 in the comments.
+
+# cupsey: well known, ~377 SOL, active; stats from 1 Apr 2026
+2fg5QD1eD7rzNNCsvnhmXFm5hqNgwTTG8p7kQ6f3rx6f
+
+# Followed on request (weaker or too little data). Removed 9 Dec 2026 because their
+# transaction lists were flooded: slingoor, trunoest, Iced, decu, Mitch, LJC, Gebruiker 2.
+# Yenni: 4 win / 1 loss, too few trades; ~4.6 SOL
+5B52w1ZW9tuwUduueP5J7HXz5AcGfruGoX6YoAudvyxG
+# marcell: inactive (last trade 4+ days ago), stats from 1 Apr 2026
+FixmSpsBa7ew26gWdiqpoMAgKRFgbSXFbGAgfMZw67X
+# Gebruiker 1: added at the user's request on 9 Dec 2026 (active: trades on 9 Dec)
+8ZN71XTdVo8yRovnGLmNgW3Tgniw6A4J3JGLvPD686FP
+
+# Added 9 Dec 2026 (one-time swap, see SWAP_IN in desk/copywallets.py). Found in
+# GeckoTerminal trades of trending coins, then checked on-chain (newest 40 tx):
+# Snelle trader: 36 own tx in 12 min, 4 coins, in 6.54 SOL / out 8.22 SOL
+kEFiAX3jo5NmemysQov342TZ9mGh6yp92GDRjhA8XDf
+# Actieve trader: 31 own tx in 48 min, 8 coins, in 4.47 SOL / out 2.36 SOL (part still held)
+4x5Uti74CuwoM1wRq3gmuMJ3p5qmGNMEbP428Rgb7zTJ
+# Grote koper: 28 own tx in 2.9 h, 12 coins, in 74.69 SOL / out 15.96 SOL (part still held)
+dmuXAmcXJcdNuK264vsJQNBpVBPAx4JLujBzBMahJ6C

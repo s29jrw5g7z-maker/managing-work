@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from .. import db, jupiter
+from .. import costs, db, jupiter
 from ..candidate import Candidate
 from ..config import CONFIG
 
@@ -25,7 +25,7 @@ def position_size_lamports() -> int:
     return int(size_sol * LAMPORTS_PER_SOL)
 
 
-async def buy(candidate: Candidate) -> dict:
+async def buy(candidate: Candidate, round_trip_loss_pct: float | None = None) -> dict:
     """Returns {'status': 'simulated'|'filled'|'rejected', 'price_usd':..., 'size_sol':...}"""
     size_lamports = position_size_lamports()
     size_sol = size_lamports / LAMPORTS_PER_SOL
@@ -33,10 +33,15 @@ async def buy(candidate: Candidate) -> dict:
     if not CONFIG.live_trading:
         # Paper mode: log the intended order; "fill" at the last known price.
         price_usd = candidate.price_usd
+        slip = costs.slippage_pct(round_trip_loss_pct)
+        entry_costs = costs.buy_costs_sol(size_sol, slip)
         db.log_order(candidate.mint, "buy", "paper", size_sol, price_usd, CONFIG.slippage_bps,
-                     tx_sig=None, status="simulated")
-        db.open_position(candidate.mint, candidate.symbol, price_usd or 0.0, size_sol)
-        return {"status": "simulated", "price_usd": price_usd, "size_sol": size_sol}
+                     tx_sig=None, status="simulated",
+                     detail={"estimated_costs_sol": entry_costs, "slippage_pct_per_side": slip})
+        db.open_position(candidate.mint, candidate.symbol, price_usd or 0.0, size_sol,
+                         entry_costs_sol=entry_costs, mode="paper", slippage_pct=slip)
+        return {"status": "simulated", "price_usd": price_usd, "size_sol": size_sol,
+                "estimated_costs_sol": entry_costs}
 
     missing = CONFIG.require_live_prerequisites()
     if missing:
@@ -71,7 +76,7 @@ async def buy(candidate: Candidate) -> dict:
     db.log_order(candidate.mint, "buy", "live", size_sol, candidate.price_usd, CONFIG.slippage_bps,
                  tx_sig=tx_sig, status=status, detail=result)
     if status == "Success" or status == "filled":
-        db.open_position(candidate.mint, candidate.symbol, candidate.price_usd or 0.0, size_sol)
+        db.open_position(candidate.mint, candidate.symbol, candidate.price_usd or 0.0, size_sol, mode="live")
         return {"status": "filled", "price_usd": candidate.price_usd, "size_sol": size_sol, "tx_sig": tx_sig}
     raise ExecutionRejected(f"live execute returned status={status}")
 

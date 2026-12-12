@@ -45,18 +45,35 @@ async def get_mint_authorities(mint: str) -> dict:
         "freeze_authority": parsed.get("freezeAuthority"),
         "supply": parsed.get("supply"),
         "decimals": parsed.get("decimals"),
+        # Token program that owns the mint, and its Token-2022 extensions (if any).
+        "program": result["value"].get("owner"),
+        "extensions": [e.get("extension") for e in parsed.get("extensions", [])],
     }
 
 
 async def get_largest_holders(mint: str, exclude_owners: set[str] | None = None) -> list[dict]:
-    """Returns the top holder accounts (address, amount) via
-    getTokenLargestAccounts (top 20, Solana RPC's own cap). Callers should
-    exclude known pool/vault/burn addresses before computing concentration."""
+    """Returns the top holder token accounts (address, owner, amount) via
+    getTokenLargestAccounts (top 20, Solana RPC's own cap). Those are token
+    account addresses, so a pool's vault shows up under its own address; the
+    owner of each account is looked up and accounts whose owner (or address)
+    is in `exclude_owners` (pools, vaults) are dropped."""
     exclude_owners = exclude_owners or set()
     async with httpx.AsyncClient() as client:
         result = await _rpc(client, "getTokenLargestAccounts", [mint])
-    accounts = result.get("value", [])
-    return [a for a in accounts if a["address"] not in exclude_owners]
+        accounts = result.get("value", [])
+        if not accounts:
+            return []
+        infos = await _rpc(client, "getMultipleAccounts",
+                           [[a["address"] for a in accounts], {"encoding": "jsonParsed"}])
+    holders = []
+    for acc, info in zip(accounts, infos.get("value", [])):
+        if not info:
+            raise RuntimeError(f"no account info for holder {acc['address']}")
+        owner = info["data"]["parsed"]["info"]["owner"]
+        if acc["address"] in exclude_owners or owner in exclude_owners:
+            continue
+        holders.append({"address": acc["address"], "owner": owner, "amount": acc["amount"]})
+    return holders
 
 
 async def get_token_balance_raw(owner: str, mint: str) -> int:

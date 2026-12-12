@@ -6,12 +6,28 @@ from __future__ import annotations
 
 import logging
 
-from .. import db
+from .. import costs, db
 from ..config import CONFIG
 from ..sources import dexscreener
 from . import executor
 
 logger = logging.getLogger("grokbot.risk")
+
+
+def _record_exit(pos, reason: str, price: float | None, pnl_pct: float) -> None:
+    """Logs the exit with its result in SOL. Paper trades get the estimated
+    buy and sell costs subtracted; live trades have no cost estimate (their
+    real costs are in the on-chain transactions)."""
+    size = pos["size_sol"] or 0.0
+    gross = size * pnl_pct / 100
+    mode = pos["mode"] or "paper"
+    if mode == "paper":
+        trade_costs = (pos["entry_costs_sol"] or 0.0) + costs.sell_costs_sol(size + gross, pos["slippage_pct"])
+        net = gross - trade_costs
+    else:
+        trade_costs = net = None
+    db.log_exit(pos["mint"], reason, price or 0.0, pnl_pct, mode=mode, size_sol=size,
+                gross_pnl_sol=gross, costs_sol=trade_costs, net_pnl_sol=net)
 
 
 async def check_all_positions() -> list[dict]:
@@ -52,7 +68,7 @@ async def check_all_positions() -> list[dict]:
 
         if exit_reason:
             result = await executor.sell(mint, pos["symbol"], pos["size_sol"], price, exit_reason)
-            db.log_exit(mint, exit_reason, price, pnl_pct)
+            _record_exit(pos, exit_reason, price, pnl_pct)
             db.close_position(mint)
             actions.append({"mint": mint, "reason": exit_reason, "pnl_pct": pnl_pct, "result": result})
         else:
@@ -77,7 +93,7 @@ async def flatten_all(reason: str = "manual_flatten") -> list[dict]:
         entry = pos["entry_price_usd"] or price or 0.0
         pnl_pct = ((price - entry) / entry) * 100 if price and entry else 0.0
         result = await executor.sell(mint, pos["symbol"], pos["size_sol"], price, reason)
-        db.log_exit(mint, reason, price or 0.0, pnl_pct)
+        _record_exit(pos, reason, price, pnl_pct)
         db.close_position(mint)
         actions.append({"mint": mint, "reason": reason, "result": result})
     return actions

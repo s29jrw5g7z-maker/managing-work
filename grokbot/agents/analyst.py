@@ -4,15 +4,25 @@ heuristic scorer so the pipeline still runs without an LLM key. The LLM
 never fetches its own data -- it only sees the snapshot dict it's given."""
 from __future__ import annotations
 
-import json
 import logging
 
+from .. import llm
 from ..candidate import Candidate
 from ..config import CONFIG
 
 logger = logging.getLogger("grokbot.analyst")
 
-MODEL = "claude-sonnet-5-5"
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "score": {"type": "number"},
+        "rationale": {"type": "string"},
+        "strengths": {"type": "array", "items": {"type": "string"}},
+        "concerns": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["score", "rationale", "strengths", "concerns"],
+    "additionalProperties": False,
+}
 
 SYSTEM_PROMPT = """You are the Analyst in a Solana memecoin trading desk. You are given a \
 single frozen JSON snapshot of one token that has already passed hard kill-rule \
@@ -29,8 +39,7 @@ signals, each grounded in a snapshot field where possible:
   rather than a single wallet churning itself?
 - recycled_account / dev_still_loaded: these need off-chain history the snapshot may not contain;
   if the snapshot has no such field, say so explicitly as "unverified" rather than guessing.
-Respond with strict JSON: {"score": <float 0-1>, "rationale": "<one sentence>", \
-"strengths": ["..."], "concerns": ["..."]}"""
+Return score (0.0-1.0), a one-sentence rationale, and lists of strengths and concerns."""
 
 
 def _heuristic_score(c: Candidate, filter_evidence: dict | None = None) -> dict:
@@ -75,22 +84,11 @@ async def run(candidate: Candidate, filter_evidence: dict | None = None) -> dict
     if not CONFIG.anthropic_api_key:
         return _heuristic_score(candidate, filter_evidence)
 
-    import anthropic
-
-    client = anthropic.AsyncAnthropic(api_key=CONFIG.anthropic_api_key)
-    snapshot = candidate.to_snapshot()
-    payload = {"snapshot": snapshot, "filter_evidence": filter_evidence or {}}
+    payload = {"snapshot": candidate.to_snapshot(), "filter_evidence": filter_evidence or {}}
     try:
-        response = await client.messages.create(
-            model=MODEL,
-            max_tokens=500,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": json.dumps(payload)}],
-        )
-        text = response.content[0].text
-        result = json.loads(text)
+        result = await llm.ask_json(SYSTEM_PROMPT, payload, SCHEMA)
         result["score"] = max(0.0, min(1.0, float(result["score"])))
         return result
-    except Exception as exc:  # noqa: BLE001
+    except (llm.LLMUnavailable, KeyError, TypeError, ValueError) as exc:
         logger.warning("analyst LLM call failed for %s, falling back to heuristic: %s", candidate.mint, exc)
         return _heuristic_score(candidate, filter_evidence)

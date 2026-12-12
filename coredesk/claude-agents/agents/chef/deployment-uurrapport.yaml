@@ -1,0 +1,21 @@
+agent: ./agent.md
+environment_id: ./environment.yaml
+# Uit tot je de regel hieronder aanzet en opnieuw `ant apply` draait. Elke 4 uur houdt de kosten laag.
+# Weer uitzetten: zet `schedule: null` en draai `ant apply`.
+# schedule: {type: cron, expression: "7 */4 * * *", timezone: Europe/Amsterdam}
+initial_events:
+  - type: user.message
+    content:
+      - type: text
+        text: |
+          Burner-wallet: FVUyou5S4BBPRRK1f4TUUGgE2BKg3YHncFUXGDGgHnau
+          Periode: de laatste 4 uur.
+          Gevolgde wallets voor COPY:
+          - 2fg5QD1eD7rzNNCsvnhmXFm5hqNgwTTG8p7kQ6f3rx6f
+          - 5B52w1ZW9tuwUduueP5J7HXz5AcGfruGoX6YoAudvyxG
+          - FixmSpsBa7ew26gWdiqpoMAgKRFgbSXFbGAgfMZw67X
+          - 8ZN71XTdVo8yRovnGLmNgW3Tgniw6A4J3JGLvPD686FP
+          - kEFiAX3jo5NmemysQov342TZ9mGh6yp92GDRjhA8XDf
+          - 4x5Uti74CuwoM1wRq3gmuMJ3p5qmGNMEbP428Rgb7zTJ
+          - dmuXAmcXJcdNuK264vsJQNBpVBPAx4JLujBzBMahJ6C
+          Maak het rapport zoals je instructies zeggen.
