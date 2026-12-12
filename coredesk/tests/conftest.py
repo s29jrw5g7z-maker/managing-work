@@ -99,6 +99,8 @@ def fakes(monkeypatch):
                 "program": TOKEN_2022, "extensions": ["metadataPointer", "tokenMetadata"], **state["auth"]}
 
     async def fake_holders(mint, exclude_owners=None):
+        if state.get("holders_error"):
+            raise state["holders_error"]
         default = [{"address": f"A{i}", "owner": f"H{i}", "amount": str(SUPPLY // 100)} for i in range(10)]
         excl = exclude_owners or set()
         hs = state["holders"] if state["holders"] is not None else default

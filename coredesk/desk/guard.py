@@ -167,8 +167,9 @@ def pool_accounts(report: dict, pool_address: str | None) -> set[str]:
     return out
 
 
-def rugcheck_holders(report: dict, exclude: set[str]) -> tuple[float, float] | None:
-    """(largest %, top-10 %) from RugCheck's topHolders, pools excluded; None without a usable list."""
+def rugcheck_holder_pcts(report: dict, exclude: set[str]) -> list[float] | None:
+    """Holder shares (% of supply, largest first) from RugCheck's topHolders, pools
+    excluded; None without a usable list."""
     rows = []
     for h in report.get("topHolders") or []:
         if not isinstance(h, dict) or h.get("address") in exclude or h.get("owner") in exclude:
@@ -179,8 +180,19 @@ def rugcheck_holders(report: dict, exclude: set[str]) -> tuple[float, float] | N
             return None
     if not rows:
         return None
-    rows.sort(reverse=True)
-    return rows[0], sum(rows[:10])
+    return sorted(rows, reverse=True)
+
+
+def rugcheck_holders(report: dict, exclude: set[str]) -> tuple[float, float] | None:
+    """(largest %, top-10 %) from RugCheck's topHolders, pools excluded; None without a usable list."""
+    rows = rugcheck_holder_pcts(report, exclude)
+    return (rows[0], sum(rows[:10])) if rows else None
+
+
+def creator_split(pcts: list[float]) -> bool:
+    """Top-20 shares nearly equal: one creator spread the supply over many wallets."""
+    top = pcts[:20]
+    return top[0] > 0 and (top[0] - top[-1]) / top[0] < 0.15
 
 
 async def mint_check(mint: str) -> float:
@@ -259,35 +271,50 @@ async def check(c: Candidate, steps: list[str]) -> dict:
     ev["lp_locked_pct"] = lp_locked
     ev["rugcheck_score"] = report.get("score")
 
-    # 4. Holders (every pool and its vaults excluded by owner).
+    # 4. Holders (every pool and its vaults excluded by owner). The RPC list and RugCheck's
+    # own list are both read; the stricter counts. Free RPCs refuse the holder read for
+    # Token-2022 mints (every new pump coin): then RugCheck's list alone decides. Without
+    # either list the check fails closed.
     exclude = pool_accounts(report, c.pool_address)
+    rc_pcts = rugcheck_holder_pcts(report, exclude)
     try:
         holders = await rpc.get_largest_holders(c.mint, exclude_owners=exclude)
+    except rpc.RPCError as exc:
+        health.fail("RPC houders (HOLD)", f"{type(exc).__name__}: {exc}".splitlines()[0][:160])
+        if rc_pcts is None:
+            raise
+        logger.info("holders %s: RPC refused (%s), RugCheck's list decides", c.symbol, rpc.safe_reason(exc))
+        holders = None
     except Exception as exc:
         health.fail("RPC houders (HOLD)", f"{type(exc).__name__}: {exc}".splitlines()[0][:160])
         raise
-    health.ok("RPC houders (HOLD)")
-    if not holders:
-        raise Reject("holders_unknown", "RPC returned no holders outside the pools")
-    largest = float(holders[0]["amount"]) / supply * 100
-    top10 = sum(float(h["amount"]) for h in holders[:10]) / supply * 100
-    # Cross-check with RugCheck's own holder list; the stricter of the two counts.
-    rc = rugcheck_holders(report, exclude)
-    if rc is not None:
-        if rc[0] - largest >= 1.0 or rc[1] - top10 >= 3.0:
-            logger.warning("holders %s: RPC largest %.2f%% top-10 %.2f%% (%d accounts), RugCheck %.2f%% / %.2f%%",
-                           c.symbol, largest, top10, len(holders), rc[0], rc[1])
-        largest, top10 = max(largest, rc[0]), max(top10, rc[1])
+    else:
+        health.ok("RPC houders (HOLD)")
+    if holders is None:
+        pcts, checked = rc_pcts, "RugCheck"
+        largest, top10 = pcts[0], sum(pcts[:10])
+    else:
+        if not holders:
+            raise Reject("holders_unknown", "RPC returned no holders outside the pools")
+        pcts = sorted((float(h["amount"]) / supply * 100 for h in holders), reverse=True)
+        largest, top10 = pcts[0], sum(pcts[:10])
+        checked = "RPC"
+        # Cross-check with RugCheck's own holder list; the stricter of the two counts.
+        if rc_pcts is not None:
+            rc_largest, rc_top10 = rc_pcts[0], sum(rc_pcts[:10])
+            if rc_largest - largest >= 1.0 or rc_top10 - top10 >= 3.0:
+                logger.warning("holders %s: RPC largest %.2f%% top-10 %.2f%% (%d accounts), RugCheck %.2f%% / %.2f%%",
+                               c.symbol, largest, top10, len(holders), rc_largest, rc_top10)
+            largest, top10 = max(largest, rc_largest), max(top10, rc_top10)
+            checked = "RPC+RugCheck"
     if largest > CONFIG.max_single_holder_pct:
         raise Reject("single_holder", f"largest holder {largest:.1f}%")
     if top10 > CONFIG.max_top10_holder_pct:
         raise Reject("top10_holders", f"top-10 {top10:.1f}%")
-    if c.age_seconds is not None and c.age_seconds < 3600 and len(holders) >= 10:
-        amounts = sorted((float(h["amount"]) for h in holders[:20]), reverse=True)
-        if amounts[0] > 0 and (amounts[0] - amounts[-1]) / amounts[0] < 0.15:
-            raise Reject("creator_split", "top-20 balances nearly equal on a <1h-old token")
-    ev.update(largest_holder_pct=largest, top10_pct=top10, holder_count=len(holders),
-              holders_total=report.get("totalHolders"), holders_checked="RPC+RugCheck" if rc else "RPC")
+    if c.age_seconds is not None and c.age_seconds < 3600 and len(pcts) >= 10 and creator_split(pcts):
+        raise Reject("creator_split", "top-20 balances nearly equal on a <1h-old token")
+    ev.update(largest_holder_pct=largest, top10_pct=top10, holder_count=len(pcts),
+              holders_total=report.get("totalHolders"), holders_checked=checked)
 
     # 5. Dev and bundles.
     creator = report.get("creator")

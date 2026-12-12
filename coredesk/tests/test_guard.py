@@ -165,3 +165,39 @@ def test_rugcheck_creator_balance_counts_for_dev(fakes, good):
     fakes["report"] = report(creatorBalance=SUPPLY // 20)   # 5% while the RPC balance says 0
     ev, _, why = run(good)
     assert ev is None and why.startswith("dev_holder_pct")
+
+
+def _rpc_refuses_holders(fakes):
+    from desk import rpc
+    fakes["holders_error"] = rpc.RPCError("RPC getTokenLargestAccounts error: {'code': -32010}")
+
+
+def test_rpc_refusal_uses_rugcheck_holder_list(fakes, good):
+    # 2026-12-11: free RPCs refuse getTokenLargestAccounts for Token-2022 mints; RugCheck's list decides.
+    _rpc_refuses_holders(fakes)
+    fakes["report"] = report(topHolders=[{"address": "T0", "owner": "POOL1", "pct": 40.0}]
+                             + [{"address": f"T{i}", "owner": f"H{i}", "pct": 3.0 - i * 0.2} for i in range(1, 12)])
+    ev, _, why = run(good)
+    assert why is None
+    assert ev["holders_checked"] == "RugCheck" and ev["largest_holder_pct"] == pytest.approx(2.8)
+    assert ev["holder_count"] == 11
+
+
+def test_rpc_refusal_rugcheck_list_still_rejects(fakes, good):
+    _rpc_refuses_holders(fakes)
+    fakes["report"] = report(topHolders=[{"address": "T1", "owner": "BIG", "pct": 12.0}])
+    ev, _, why = run(good)
+    assert ev is None and why.startswith("single_holder")
+
+
+def test_rpc_refusal_without_rugcheck_list_fails_closed(fakes, good):
+    _rpc_refuses_holders(fakes)
+    ev, _, why = run(good)
+    assert ev is None and why.startswith("error: ")
+
+
+def test_rpc_refusal_rugcheck_creator_split(fakes, good):
+    _rpc_refuses_holders(fakes)
+    fakes["report"] = report(topHolders=[{"address": f"T{i}", "owner": f"H{i}", "pct": 2.0} for i in range(12)])
+    ev, _, why = run(dataclasses.replace(good, pair_created_ts=good.discovered_ts - 600))
+    assert ev is None and why.startswith("creator_split")
